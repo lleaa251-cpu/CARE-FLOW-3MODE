@@ -3,13 +3,13 @@
 const M=CareModel, $=s=>document.querySelector(s), app=$("#app");
 const E=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cat=M.categories, entries=Object.entries(cat), dateText=d=>d?.replaceAll("-","/")||"", today=M.today;
-let state, raw=null, storageOK=true, warning="", view="home", toastTimer, selected="L01", category="toilet", editId=null, workDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId="L01", batchCategory="activity", batchRows={}, lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
+let state, raw=null, storageOK=true, warning="", view="home", lastEntryMode=null, toastTimer, selected="L01", category="toilet", editId=null, workDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId="L01", batchCategory="activity", batchRows={}, lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
 let capture={values:{},note:"",date:today(),time:M.clock()}, fullNew={values:{},note:"",date:today(),time:M.clock()};
 try{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M.seed();}
 catch(e){state=M.seed();storageOK=false;warning="本機測試資料讀取失敗，已暫停儲存。請先下載備份，不會覆蓋原始資料。";}
 const operator=()=>M.role(state.operator), currentResident=()=>M.resident(state,selected)||state.residents[0], mine=r=>r.staffId===state.operator, dataDate=r=>r.date===workDate;
 const status={...M.statusLabel,missing:"尚未登錄"};
-const modeInfo=[["quick","bolt","快速紀錄模式","照護過程中使用","點選長者、紀錄事件、暫存資料。"],["complete","clipboard","完整紀錄模式","午休或離園後使用","集中補齊、確認詳細資料，再送出覆核。"],["batch","users","批量紀錄模式","團體活動時使用","選擇多位長者，統一登錄已確認的共同事項。"]];
+const modeInfo=[["quick","bolt","快速紀錄","現場先記重點"],["complete","clipboard","完整紀錄","補齊草稿、送出覆核"],["batch","users","批量紀錄","一次記錄多位長者"]];
 function persist(next){
  if(!storageOK){toast(warning,true);return false;}
  try{if(localStorage.getItem(M.KEY)!==raw)throw Error("另一分頁已更新測試資料，請重新整理後再操作。");M.validateState(next);const serialized=JSON.stringify(next);localStorage.setItem(M.KEY,serialized);raw=serialized;state=next;return true;}
@@ -26,12 +26,16 @@ const modeIcons={
 };
 function icon(key){return '<span class="mode-symbol" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(modeIcons[key]||"")+'</svg></span>';} 
 const btn=(label,action,extra="",type="secondary")=>'<button type="button" class="button '+type+'" data-action="'+E(action)+'" '+extra+'>'+E(label)+'</button>';
-function route(){const hash=location.hash.slice(1);return ["home","quick","complete","batch","residents","review","reports"].includes(hash)?hash:"home";}
+function route(){const hash=location.hash.slice(1);return ["home","quick","complete","batch","progress","residents","review","reports"].includes(hash)?hash:"home";}
 function go(v){if(location.hash==="#"+v){view=v;render();}else location.hash=v;}
 const head=(title,subtitle,extra="")=>'<div class="page-heading"><div><h1>'+E(title)+'</h1><p>'+E(subtitle)+'</p></div>'+extra+'</div>';
 const panelHead=(title,subtitle="",extra="")=>'<div class="panel-head"><div><h2>'+E(title)+'</h2>'+(subtitle?'<p>'+E(subtitle)+'</p>':"")+'</div>'+extra+'</div>';
 function dateField(id,value,label="照護日期"){return '<label class="field"><span>'+E(label)+'</span><input type="date" id="'+id+'" value="'+E(value)+'" max="'+today()+'" required></label>';}
-function modes(active){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,sub,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card '+(active===key?"selected":"")+'" aria-pressed="'+(active===key)+'">'+icon(symbol)+'<strong>'+title+'</strong><span>'+sub+'</span><p>'+content+'</p></button>').join("")+'</div>';}
+function modes(){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card '+(key==="quick"?"featured":"")+'">'+icon(symbol)+'<strong>'+E(title)+'</strong><p>'+E(content)+'</p><span class="mode-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';}
+function homeView(){
+ return '<section class="home-portal"><div class="page-heading home-heading"><h1>選擇紀錄方式</h1></div>'+modes()+
+ '<div class="home-tools"><a class="home-tool" href="#progress">今日進度 <span aria-hidden="true">›</span></a><details class="home-more"><summary class="home-tool">其他功能 <span aria-hidden="true">⌄</span></summary><div class="home-more-links"><a href="#residents">長者檔案 <span aria-hidden="true">›</span></a><a href="#review">紀錄與覆核 <span aria-hidden="true">›</span></a><a href="#reports">報告與交班 <span aria-hidden="true">›</span></a></div></details></div></section>';
+}
 function stats(){
  const records=dayRecords(),plans=state.residents.flatMap(r=>M.planStatus(state,r.id,workDate)),checked=plans.filter(p=>p.status==="confirmed").length;
  return '<div class="metrics"><div><strong>'+state.residents.length+'</strong><span>示範長者</span></div><div><strong>'+records.filter(r=>r.status==="draft"||r.status==="returned").length+'</strong><span>待補登草稿</span></div><div><strong>'+records.filter(r=>r.status==="pending").length+'</strong><span>待人工覆核</span></div><div><strong>'+checked+'/'+plans.length+'</strong><span>計畫項目已覆核</span></div></div>';
@@ -56,7 +60,7 @@ function newCapture(){return {values:{},note:"",date:workDate,time:workDate===to
 function quickForm(){
  if(!operator().create)return '<section class="panel empty">目前示範身分沒有新增照護紀錄權限。請切換至照服員或護理人員。</section>';
  const r=currentResident();
- return '<section class="panel entry-panel">'+panelHead("CARE FLOW","快速照護紀錄",'<span class="light-tag">先記重點，再補齊</span>')+
+ return '<section class="panel entry-panel">'+panelHead("快速照護紀錄","",'<span class="light-tag">先記重點，再補齊</span>')+
  '<div class="entry-body"><div class="field"><span>選擇長者（虛構展示資料）</span>'+people(r.id)+'</div>'+contextNotice(r)+
  '<div class="field"><span>紀錄類別</span>'+categories(category)+'</div>'+
  '<div class="entry-fields" id="quickFields">'+fieldHTML(cat[category],capture.values,"quick")+'</div>'+timeFields(capture.date,capture.time,"quick")+noteField(capture.note,"quick")+
@@ -70,9 +74,14 @@ function progress(){
  return '<article class="progress-row"><div class="progress-person"><span class="avatar">'+E(r.name[0])+'</span><div><b>'+E(r.name)+'</b><small>'+E(r.id)+' · '+E(r.group)+'</small></div><strong>'+done+'/'+plan.length+'</strong></div><div class="plan-chips">'+plan.map(p=>'<span class="chip '+p.status+'">'+E(cat[p.category].label)+' · '+E(status[p.status])+'</span>').join("")+'</div></article>';
  }).join("")+'</div></section>';
 }
-function dashboard(active){
- const title="今日照護工作台",top=head(title,"選擇符合現場情境的紀錄方式。",'<div class="date-control">'+dateField("workDate",workDate,"工作日期")+'</div>');
- return top+stats()+modes(active)+(active==="quick"?quickForm():active==="complete"?completeForm():batchForm())+(active==="quick"?progress():"");
+const workDateControl=()=>'<div class="date-control">'+dateField("workDate",workDate,"工作日期")+'</div>';
+const backHome=()=>'<a class="back-home" href="#home"><span aria-hidden="true">‹</span> 返回首頁</a>';
+function recordView(active){
+ const info=modeInfo.find(([key])=>key===active);
+ return backHome()+head(info[2],info[3],workDateControl())+(active==="quick"?quickForm():active==="complete"?completeForm():batchForm());
+}
+function progressView(){
+ return backHome()+head("今日進度","確認各長者的紀錄與覆核狀態。",workDateControl())+stats()+progress();
 }
 function drafts(){return sorted(state.records.filter(r=>mine(r)&&["draft","returned"].includes(r.status)));}
 function recordCard(r,{action="",extra=""}={}){
@@ -149,10 +158,14 @@ function reportsView(){
  '<div class="button-row">'+btn("複製摘要","copyReport")+btn("下載文字檔","downloadReport","","primary")+'</div></section>';
 }
 function render(){
- view=route(); const active=view==="home"?"quick":view;
- const page=active==="quick"||active==="complete"||active==="batch"?dashboard(active):active==="residents"?residentView():active==="review"?reviewView():reportsView();
+ view=route(); const active=view;
+ if(["quick","complete","batch"].includes(active))lastEntryMode=active;
+ const focused=["home","quick","complete","batch","progress"].includes(active);
+ const page=active==="home"?homeView():active==="progress"?progressView():["quick","complete","batch"].includes(active)?recordView(active):active==="residents"?residentView():active==="review"?reviewView():reportsView();
+ app.classList.toggle("home-page",active==="home");
+ $(".topbar").classList.toggle("focused-header",focused);
  app.innerHTML=(warning?'<p class="notice warning">'+E(warning)+'</p>':"")+page;
- document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===(["quick","complete","batch","home"].includes(active)?"home":active);a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===(focused?"home":active);a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  $("#operator").innerHTML=M.staff.map(s=>'<option value="'+E(s.id)+'" '+(s.id===state.operator?"selected":"")+'>'+E(s.name+"｜"+s.role)+'</option>').join("");
  $("#operatorAvatar").textContent=operator().name[0];
 }
@@ -210,7 +223,7 @@ function download(text,name,type="text/plain;charset=utf-8"){const url=URL.creat
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-action]");if(!b||b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,key=b.dataset.key,prefix=b.dataset.prefix;
- if(a==="mode"){if(b.dataset.mode===view)return;if(b.dataset.mode==="complete"&&!editId)fullNew=newCapture();go(b.dataset.mode);return;}
+ if(a==="mode"){if(b.dataset.mode===view)return;if(b.dataset.mode==="complete"&&!editId&&lastEntryMode!=="complete")fullNew=newCapture();go(b.dataset.mode);return;}
  if(a==="person")return choosePerson(id);
  if(a==="category")return chooseCategory(key);
  if(a==="choice"||a==="number-preset"){
