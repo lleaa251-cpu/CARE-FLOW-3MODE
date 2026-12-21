@@ -9,7 +9,7 @@ try{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M
 catch(e){state=M.seed();storageOK=false;warning="本機測試資料讀取失敗，已暫停儲存。請先下載備份，不會覆蓋原始資料。";}
 const operator=()=>M.role(state.operator), currentResident=()=>M.resident(state,selected)||state.residents[0], mine=r=>r.staffId===state.operator, dataDate=r=>r.date===workDate;
 const status={...M.statusLabel,missing:"尚未登錄"};
-const modeInfo=[["quick","ϟ","快速紀錄模式","照護過程中使用","點選長者、紀錄事件、暫存資料。"],["complete","▤","完整紀錄模式","午休或離園後使用","集中補齊、確認詳細資料，再送出覆核。"],["batch","♧","批量紀錄模式","團體活動時使用","選擇多位長者，統一登錄已確認的共同事項。"]];
+const modeInfo=[["quick","bolt","快速紀錄模式","照護過程中使用","點選長者、紀錄事件、暫存資料。"],["complete","clipboard","完整紀錄模式","午休或離園後使用","集中補齊、確認詳細資料，再送出覆核。"],["batch","users","批量紀錄模式","團體活動時使用","選擇多位長者，統一登錄已確認的共同事項。"]];
 function persist(next){
  if(!storageOK){toast(warning,true);return false;}
  try{if(localStorage.getItem(M.KEY)!==raw)throw Error("另一分頁已更新測試資料，請重新整理後再操作。");M.validateState(next);const serialized=JSON.stringify(next);localStorage.setItem(M.KEY,serialized);raw=serialized;state=next;return true;}
@@ -19,7 +19,12 @@ function toast(message,error=false){const box=$("#toast");box.textContent=messag
 const nameOf=id=>M.resident(state,id)?.name||id, dayRecords=(date=workDate)=>state.records.filter(r=>r.date===date);
 const sorted=rs=>[...rs].sort((a,b)=>(b.date+" "+b.time).localeCompare(a.date+" "+a.time));
 function statusChip(s){return '<span class="chip '+E(s)+'">'+E(status[s]||s)+'</span>';}
-function icon(key){return '<span class="mode-symbol" aria-hidden="true">'+E(key)+'</span>';}
+const modeIcons={
+ bolt:'<path d="M13 2 3.5 13H11l-1 9 10.5-12H13l1-8Z"/>',
+ clipboard:'<rect x="4" y="4" width="16" height="18" rx="2"/><rect x="8" y="2" width="8" height="4" rx="1" fill="currentColor" stroke="none"/><path d="M8 10h.01M11 10h5M8 14h.01M11 14h5M8 18h.01M11 18h5"/>',
+ users:'<circle cx="9" cy="7" r="3.2"/><path d="M2 20v-2a7 7 0 0 1 14 0v2M16 4a3.2 3.2 0 0 1 0 6.4M22 20v-2a6 6 0 0 0-4.5-5.8"/>'
+};
+function icon(key){return '<span class="mode-symbol" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(modeIcons[key]||"")+'</svg></span>';} 
 const btn=(label,action,extra="",type="secondary")=>'<button type="button" class="button '+type+'" data-action="'+E(action)+'" '+extra+'>'+E(label)+'</button>';
 function route(){const hash=location.hash.slice(1);return ["home","quick","complete","batch","residents","review","reports"].includes(hash)?hash:"home";}
 function go(v){if(location.hash==="#"+v){view=v;render();}else location.hash=v;}
