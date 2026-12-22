@@ -11,7 +11,7 @@ const stressDemo=typeof location.search==="string"&&new URLSearchParams(location
 try{if(stressDemo)state=M.demoRoster();else{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M.seed();}}
 catch(e){state=M.seed();storageOK=false;warning="本機測試資料讀取失敗，已暫停儲存。請先下載備份，不會覆蓋原始資料。";}
 const operator=()=>M.role(state.operator), currentResident=()=>M.resident(state,selected), mine=r=>r.staffId===state.operator, dataDate=r=>r.date===workDate;
-const pageSize=6, defaultScope=()=>operator().role==="照服員"?"mine":"all";
+const pageSize=6, defaultScope=()=>"all";
 const makeRoster=kind=>({scope:kind==="quick"||kind==="full"||kind==="batch"?defaultScope():"all",query:"",group:"",page:0,status:"active"});
 const roster=Object.fromEntries(["quick","full","batch","profiles","progress"].map(k=>[k,makeRoster(k)]));
 let profileDraft=null,photoBusy=false,photoToken=0;
@@ -23,15 +23,14 @@ function rosterResults(kind){
 }
 function rosterPage(kind){const rs=rosterResults(kind),f=roster[kind],pages=Math.max(1,Math.ceil(rs.length/pageSize));f.page=Math.min(Math.max(0,f.page),pages-1);return {rs,pages,list:rs.slice(f.page*pageSize,(f.page+1)*pageSize)};}
 function photo(r,cls="roster-avatar"){return '<span class="'+cls+'" aria-hidden="true">'+(M.safePhoto(r?.photo)?'<img alt="" src="'+E(r.photo)+'">':E(r?.name?.[0]||"人"))+'</span>';}
-const personMeta=r=>r.id+" · "+r.group+" · 座位 "+r.seat;
+const personMeta=r=>r.id+(r.seat?" · 座位 "+r.seat:"");
 const assignedName=r=>M.role(M.assignee(r))?.name||"未分配";
 function personButton(r,action="person",active=null){return '<button type="button" class="roster-person '+(active===r.id?"selected":"")+'" data-action="'+action+'" data-id="'+E(r.id)+'">'+photo(r)+'<span class="roster-identity"><b>'+E(r.name)+'</b><small>'+E(personMeta(r))+'</small>'+(action==="residentProfile"?'<small>負責照服員：'+E(assignedName(r))+(M.isActive(r)?"":" · 已停用")+'</small>':"")+'</span><span class="roster-arrow" aria-hidden="true">›</span></button>';}
 function rosterControls(kind){
  const f=roster[kind],isManagement=kind==="profiles",showScope=["quick","full","batch"].includes(kind)&&operator().role==="照服員";
- const groups=[...new Set((isManagement?state.residents:activeList()).map(r=>r.group))].sort((a,b)=>a.localeCompare(b,"zh-Hant",{numeric:true}));
  return '<div class="roster-controls"><label class="roster-search"><span class="search-icon" aria-hidden="true">⌕</span><input type="search" data-roster-query="'+kind+'" value="'+E(f.query)+'" placeholder="搜尋姓名、編號、座位" aria-label="搜尋長者姓名、編號或座位" autocomplete="off"></label>'+
  (showScope?'<div class="roster-scope" aria-label="照護對象">'+[["mine","我的照護對象"],["all","全部長者"]].map(([v,l])=>'<button type="button" data-action="rosterScope" data-kind="'+kind+'" data-key="'+v+'" class="'+(f.scope===v?"selected":"")+'" aria-pressed="'+(f.scope===v)+'">'+l+'</button>').join("")+'</div>':"")+
- '<div class="roster-filters"><label class="field"><span>組別</span><select data-roster-group="'+kind+'"><option value="">全部組別</option>'+groups.map(g=>'<option value="'+E(g)+'" '+(f.group===g?"selected":"")+'>'+E(g)+'</option>').join("")+'</select></label>'+
+ '<div class="roster-filters">'+
  (isManagement?'<label class="field"><span>狀態</span><select data-roster-status="profiles">'+[["active","在案"],["inactive","已停用"],["all","全部"]].map(([v,l])=>'<option value="'+v+'" '+(f.status===v?"selected":"")+'>'+l+'</option>').join("")+'</select></label>':"")+'</div></div>';
 }
 function rosterContent(kind){
@@ -140,7 +139,7 @@ const draftReady=r=>draftEligible(r)&&M.validateRecord(draftInput(r),state,{comp
 const reviewReady=r=>M.canBatchReview(state,r,state.operator);
 function personOptions(value){
  const residents=M.residentSearch(state,{includeInactive:true});
- return [...new Set(residents.map(r=>r.group))].map(g=>'<optgroup label="'+E(g)+'">'+residents.filter(r=>r.group===g).map(r=>'<option value="'+E(r.id)+'" '+(value===r.id?"selected":"")+'>'+E(r.id+"｜"+r.name+(M.isActive(r)?"":"（停用）"))+'</option>').join("")+'</optgroup>').join("");
+ return residents.map(r=>'<option value="'+E(r.id)+'" '+(value===r.id?"selected":"")+'>'+E(r.id+"｜"+r.name+(M.isActive(r)?"":"（停用）"))+'</option>').join("");
 }
 function personFilter(id,value){return '<label class="field"><span>長者</span><select id="'+id+'"><option value="all" '+(value==="all"?"selected":"")+'>全部長者</option>'+personOptions(value)+'</select></label>';}
 function groupRecords(records,kind){
@@ -149,7 +148,7 @@ function groupRecords(records,kind){
   if(!list.length)return "";
   const eligible=list.filter(kind==="full"?draftReady:reviewReady),pending=list.filter(r=>kind==="full"?draftEligible(r):r.status==="pending"&&M.canReview(state.operator,r.category));
   const action=eligible.length?btn("勾選本位 "+eligible.length+" 筆",kind==="full"?"fullPickGroup":"reviewPickGroup",'data-id="'+E(res.id)+'"'):"";
-  return '<section class="panel ledger-group"><div class="ledger-head"><div class="ledger-person">'+photo(res)+'<div><h2>'+E(res.name)+'</h2><small>'+E(res.id+" · "+res.group+" · "+dateText(list[0].date)+(M.isActive(res)?"":" · 已停用"))+'</small></div></div><div class="ledger-head-tools"><span class="count">'+list.length+' 筆紀錄'+(pending.length?" · "+pending.length+" 筆待處理":"")+'</span>'+action+'</div></div>'+
+  return '<section class="panel ledger-group"><div class="ledger-head"><div class="ledger-person">'+photo(res)+'<div><h2>'+E(res.name)+'</h2><small>'+E(personMeta(res)+" · "+dateText(list[0].date)+(M.isActive(res)?"":" · 已停用"))+'</small></div></div><div class="ledger-head-tools"><span class="count">'+list.length+' 筆紀錄'+(pending.length?" · "+pending.length+" 筆待處理":"")+'</span>'+action+'</div></div>'+
   '<div class="ledger-labels" aria-hidden="true"><span></span><span>時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+list.map(r=>ledgerRow(r,kind)).join("")+'</div></section>';
  }).join("");
 }
@@ -217,7 +216,7 @@ function profileForm(){
  return '<section class="panel entry-panel">'+panelHead(d.editId?"編輯長者資料":"新增長者","僅供虛構資料測試",btn("取消","cancelProfile"))+'<div class="entry-body">'+
  '<div class="profile-photo">'+photo(d,"profile-avatar")+'<div><label class="field"><span>大頭照（選填）</span><input type="file" id="profilePhoto" accept="image/jpeg,image/png,image/webp" '+(photoBusy?"disabled":"")+'></label>'+btn("移除照片","removePhoto",d.photo&&!photoBusy?"":"disabled")+'<small class="helper">'+(photoBusy?"正在處理照片…":"照片會壓縮後儲存於此瀏覽器。")+'</small></div></div>'+
  '<div class="field-grid two">'+input("name","姓名 *",'maxlength="30" required placeholder="例如：林阿姨"')+input("id","編號 *",'maxlength="20" required '+(d.editId?"readonly":""))+
- input("group","組別 *",'maxlength="20" required list="profileGroups" placeholder="例如：A 組"')+input("seat","座位 *",'maxlength="20" required placeholder="例如：04"')+'</div><datalist id="profileGroups">'+groups.map(g=>'<option value="'+E(g)+'"></option>').join("")+'</datalist>'+
+ input("seat","桌號／座位（選填）",'maxlength="20" placeholder="例如：第 2 桌／04"')+'</div>'+
  '<label class="field"><span>負責照服員</span><select data-profile="assignee"><option value="">未分配</option>'+M.staff.filter(s=>s.role==="照服員").map(s=>'<option value="'+E(s.id)+'" '+(d.assignee===s.id?"selected":"")+'>'+E(s.name)+'</option>').join("")+'</select></label>'+
  '<label class="field"><span>照護注意事項（選填）</span><textarea data-profile="notice" maxlength="500" rows="3" placeholder="填入需要留意的照護情形">'+E(d.notice)+'</textarea></label>'+
  '<h3>個別每日照護計畫 *</h3><div class="plan-editor">'+entries.map(([k,m])=>'<label class="plan-option"><input type="checkbox" data-profile-plan="'+k+'" '+(d.plan.includes(k)?"checked":"")+'><span>'+E(m.label)+'</span></label>').join("")+'</div>'+
