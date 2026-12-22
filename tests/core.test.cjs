@@ -43,3 +43,43 @@ test("batch review checks role, excludes explicit exceptions, and is atomic",()=
  assert.equal(M.review(nurse,"R13","N01","confirm").records.find(x=>x.id==="R13").status,"confirmed");
  assert.ok(M.requiresIndividualReview({category:"meal",values:{swallow:"有嗆咳"}}));
 });
+
+test("administrators add and edit residents, immutable ID and plan validation",()=>{
+ const s=M.seed(),input={id:"L04",name:"林阿姨",group:"C 組",seat:"04",assignee:"S02",notice:"虛構資料",photo:"",plan:["water","meal"]};
+ assert.throws(()=>M.saveResident(s,input,"S01"),/行政/);
+ assert.throws(()=>M.saveResident(s,{...input,id:"L01"},"A01"),/已存在/);
+ assert.throws(()=>M.saveResident(s,{...input,plan:[]},"A01"),/照護計畫/);
+ assert.throws(()=>M.saveResident(s,{...input,assignee:"N01"},"A01"),/照服員/);
+ assert.throws(()=>M.saveResident(s,{...input,photo:"https://example.com/photo"},"A01"),/大頭照/);
+ const added=M.saveResident(s,input,"A01");assert.equal(added.residents.length,4);
+ assert.equal(M.resident(added,"L04").assignee,"S02");
+ assert.equal(M.planStatus(added,"L04",date).length,2);
+ assert.equal(M.nextResidentId(added),"L05");
+ assert.equal(M.residentSearch(added,{scope:"mine",operator:"S02",query:"04"})[0].id,"L04");
+ assert.throws(()=>M.saveResident(added,{...input,id:"NEW"},"A01",{editId:"L04"}),/不可變更/);
+ const edited=M.saveResident(added,{...input,name:"林阿嬤",photo:"data:image/jpeg;base64,YQ=="},"A01",{editId:"L04"});
+ assert.equal(M.resident(edited,"L04").name,"林阿嬤");assert.deepEqual(edited.records,s.records);
+ assert.doesNotThrow(()=>M.validateState(edited));
+});
+test("inactive residents are excluded from new capture but existing drafts and review history stay available",()=>{
+ const s=M.seed(),stopped=M.setResidentActive(s,"L01","A01",false);
+ assert.equal(M.activeResidents(stopped).length,2);assert.equal(M.residentSearch(stopped,{query:"L01"}).length,0);
+ assert.equal(M.residentSearch(stopped,{includeInactive:true,excludeActive:true})[0].id,"L01");
+ assert.deepEqual(stopped.records,s.records);
+ assert.throws(()=>M.setResidentActive(s,"L01","S01",false),/行政/);
+ assert.throws(()=>M.saveRecord(stopped,base(),"S01"),/停用/);
+ assert.throws(()=>M.batchSave(stopped,{category:"water",date,time:"11:07",values:{amount:"200"}},[{residentId:"L02"},{residentId:"L01"}],"S01"),/停用/);
+ const sent=M.saveDrafts(stopped,[stopped.records.find(r=>r.id==="R06")],"S01",{send:true});
+ assert.equal(M.review(sent,"R06","A01","confirm").records.find(r=>r.id==="R06").status,"confirmed");
+ const reactivated=M.setResidentActive(stopped,"L01","A01",true);
+ assert.doesNotThrow(()=>M.saveRecord(reactivated,base(),"S01"));
+});
+test("30-resident roster finds name, seat, ID and group; legacy state remains valid",()=>{
+ const legacy=M.seed();for(const r of legacy.residents){delete r.active;delete r.assignee;}
+ assert.equal(M.residentSearch(M.validateState(legacy),{scope:"mine",operator:"S01"}).length,2);
+ const demo=M.demoRoster();assert.equal(M.activeResidents(demo).length,30);
+ assert.equal(M.residentSearch(demo,{query:"ｌ３０"})[0].id,"L30");
+ assert.equal(M.residentSearch(demo,{query:"30",group:"C 組",scope:"mine",operator:"S01"})[0].id,"L30");
+ assert.equal(M.residentSearch(demo,{group:"C 組"}).length,10);
+ assert.equal(demo.records.length,legacy.records.length);
+});

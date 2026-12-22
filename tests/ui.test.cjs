@@ -6,7 +6,7 @@ test('each route renders its main UI without throwing',()=>{
  const doc={querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll(){return []},addEventListener(){}};
  const env={CareModel:M,document:doc,location,localStorage:{getItem:()=>null,setItem:()=>{}},window:{addEventListener(k,fn){listeners[k]=fn;},scrollTo(){}},setTimeout,clearTimeout,console};
  vm.runInNewContext(source,env);
- const views={home:'選擇紀錄方式',progress:'今日長者紀錄進度',quick:'快速照護紀錄',complete:'待補登清單',batch:'批量照護紀錄',residents:'個別每日照護計畫',review:'紀錄清單',reports:'機構照護摘要'};
+ const views={home:'選擇紀錄方式',progress:'今日長者紀錄進度',quick:'選擇長者',complete:'待補登清單',batch:'批量照護紀錄',residents:'長者清單',review:'紀錄清單',reports:'機構照護摘要'};
  for(const [route,label] of Object.entries(views)){location.hash='#'+route;listeners.hashchange();const html=nodes.get('#app').innerHTML;assert.ok(html.includes(label),route);
   if(route==='home'){
    assert.equal((html.match(/data-action="mode"/g)||[]).length,3);
@@ -51,4 +51,53 @@ test('grouped draft submission and supervisor review work through the actual eve
  await click('confirmReviewPicked');
  assert.equal(state().records.find(r=>r.id==='R12').status,'confirmed');
  assert.equal(state().records.find(r=>r.id==='R13').status,'pending');
+});
+
+test('30-person list is paginated; adding, selecting, saving, then disabling a resident works through real handlers',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),nodes=new Map(),listeners={},events={},location={hash:'#quick'};
+ let data=JSON.stringify(M.demoRoster());
+ const node=()=>({innerHTML:'',textContent:'',hidden:false,value:'',addEventListener(k,fn){this[k]=fn;},classList:{toggle(){},add(){},remove(){}},setAttribute(){},removeAttribute(){}});
+ const doc={querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll(){return []},getElementById(){return null},addEventListener(k,fn){events[k]=fn;}};
+ const env={CareModel:M,document:doc,location,localStorage:{getItem:()=>data,setItem:(k,v)=>{data=v;}},window:{addEventListener(k,fn){listeners[k]=fn;},scrollTo(){}},setTimeout:()=>0,clearTimeout:()=>{},confirm:()=>true,console};
+ vm.runInNewContext(source,env);
+ const html=()=>nodes.get('#app').innerHTML, roster=kind=>nodes.get('#roster-'+kind).innerHTML;
+ const click=async(action,more={})=>events.click({target:{closest:()=>({dataset:{action,...more},disabled:false})}});
+ const input=(dataset,value)=>nodes.get('#app').input({target:{dataset,value}});
+ const change=(dataset,value,checked=false)=>nodes.get('#app').change({target:{dataset,value,checked}});
+ const state=()=>JSON.parse(data), route=r=>{location.hash='#'+r;listeners.hashchange();};
+ const role=r=>nodes.get('#operator').change({target:{value:r}});
+ assert.ok(html().includes('我的照護對象')&&!html().includes('id="quickFields"'));
+ await click('rosterScope',{kind:'quick',key:'all'});
+ assert.ok(html().includes('顯示 1–6／30 位'));
+ assert.equal((html().match(/class="roster-person /g)||[]).length,6);
+ await click('rosterPage',{kind:'quick',key:'1'});
+ assert.ok(roster('quick').includes('顯示 7–12／30 位'));
+ input({rosterQuery:'quick'},'L30');assert.ok(roster('quick').includes('測試長者30')&&!roster('quick').includes('測試長者29'));
+ await click('person',{id:'L30'});assert.ok(html().includes('id="quickFields"')&&!html().includes('roster-person'));
+ await click('quickChoose');assert.ok(html().includes('roster-person'));
+ // Cross-page batch selection persists when filtering.
+ route('batch');await click('rosterScope',{kind:'batch',key:'all'});
+ change({batchPerson:'L01'},'',true);
+ await click('rosterPage',{kind:'batch',key:'1'});
+ change({batchPerson:'L08'},'',true);
+ assert.ok(html().includes('已勾選 2 位（包含其他分頁）'));
+ role('A01');route('residents');assert.ok(html().includes('＋ 新增長者'));
+ await click('newProfile');
+ input({profile:'name'},'虛構林阿姨');input({profile:'group'},'D 組');input({profile:'seat'},'31');change({profile:'assignee'},'S01');
+ await click('saveProfile');
+ assert.equal(state().residents.length,31);assert.equal(M.resident(state(),'L31').name,'虛構林阿姨');
+ assert.ok(html().includes('編輯資料與計畫'));
+ role('S01');route('quick');
+ input({rosterQuery:'quick'},'L31');assert.ok(roster('quick').includes('虛構林阿姨'));
+ await click('person',{id:'L31'});await click('category',{key:'water'});
+ input({prefix:'quick',field:'amount'},'180');await click('quickSave');
+ assert.equal(state().records.at(-1).residentId,'L31');assert.equal(state().records.at(-1).status,'draft');
+ assert.ok(html().includes('選擇長者')&&!html().includes('id="quickFields"'));
+ route('complete');assert.ok(html().includes('虛構林阿姨')&&html().includes('180 mL'));
+ role('A01');route('residents');await click('residentProfile',{id:'L31'});await click('toggleActive',{id:'L31'});
+ assert.equal(M.isActive(M.resident(state(),'L31')),false);
+ assert.ok(html().includes('已停用')&&html().includes('180 mL'));
+ await click('profileList');change({rosterStatus:'profiles'},'inactive');assert.ok(html().includes('虛構林阿姨'));
+ role('S01');route('quick');input({rosterQuery:'quick'},'L31');assert.ok(roster('quick').includes('0 位符合條件'));
+ route('complete');assert.ok(html().includes('虛構林阿姨')&&html().includes('180 mL'));
 });

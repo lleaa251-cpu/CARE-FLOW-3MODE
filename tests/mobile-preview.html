@@ -10,18 +10,18 @@
 </head>
 <body>
 <h1>CARE FLOW 響應式版面測試</h1>
-<p>僅供開發測試，不會新增或修改照護資料。<a href="../index.html">返回正式工作台</a></p>
+<p>使用獨立的 30 位虛構長者資料，不會修改原本的照護資料。<a href="../index.html">返回正式工作台</a></p>
 <label>螢幕寬度 <select id="width"><option>320</option><option>360</option><option selected>390</option><option>430</option><option>640</option><option>768</option><option>1024</option></select> px</label>
-<label>頁面 <select id="route"><option value="home">首頁</option><option value="quick">快速紀錄</option><option value="progress">今日進度</option><option value="complete">完整紀錄</option><option value="batch">批量紀錄</option><option value="residents">長者檔案</option><option value="review">紀錄與覆核</option><option value="reports">報告與交班</option></select></label>
+<label>頁面 <select id="route"><option value="home">首頁</option><option value="quick">快速紀錄</option><option value="progress">今日進度</option><option value="complete">完整紀錄</option><option value="batch">批量紀錄</option><option value="residents">長者管理</option><option value="review">紀錄與覆核</option><option value="reports">報告與交班</option></select></label>
 <p id="status" role="status">測試執行中…</p>
 <pre id="results" class="results">正在檢查各尺寸與頁面。</pre>
-<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261222-ledger4#home"></iframe></div>
+<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261222-roster5&demoRoster=30#home"></iframe></div>
 <iframe id="test" class="test-frame" title="自動化版面測試"></iframe>
 <script>
 const widths=[320,360,390,430,640,768,1024],routes=["home","quick","complete","batch","progress","residents","review","reports"];
 const preview=document.getElementById("preview"),test=document.getElementById("test"),width=document.getElementById("width"),route=document.getElementById("route"),status=document.getElementById("status"),results=document.getElementById("results");
 width.addEventListener("change",()=>{preview.style.width=width.value+"px";});
-route.addEventListener("change",()=>{preview.src="../index.html?v=20261222-ledger4#"+route.value;});
+route.addEventListener("change",()=>{preview.src="../index.html?v=20261222-roster5&demoRoster=30#"+route.value;});
 const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 function loaded(frame,url){return new Promise(resolve=>{frame.addEventListener("load",resolve,{once:true});frame.src=url;});}
 async function navigate(id){
@@ -30,6 +30,8 @@ async function navigate(id){
  await new Promise(resolve=>{win.addEventListener("hashchange",resolve,{once:true});win.location.hash=id;});
  await paint();
 }
+function act(selector){const el=test.contentDocument.querySelector(selector);if(!el)throw Error("找不到 "+selector);el.click();}
+function role(id){const el=test.contentDocument.getElementById("operator");el.value=id;el.dispatchEvent(new test.contentWindow.Event("change",{bubbles:true}));}
 function inspect(w,id){
  const d=test.contentDocument,limit=d.documentElement.clientWidth,errors=[];
  if(!d.querySelector("#app .page-heading"))errors.push("頁面未完成載入");
@@ -42,6 +44,8 @@ function inspect(w,id){
  const cards=[...d.querySelectorAll(".mode-card")].map(el=>el.getBoundingClientRect());
  if(id==="home"&&(cards.length!==3||d.querySelector(".entry-panel,.metrics,#workDate")))errors.push("首頁不是獨立三模式入口");
  if(id!=="home"&&cards.length)errors.push("非首頁仍顯示模式卡");
+ if(["quick","residents"].includes(id)&&d.querySelectorAll(".roster-person").length>6)errors.push("長者清單超過一頁上限");
+ if(id==="batch"&&d.querySelectorAll(".batch-row").length>6)errors.push("批量長者清單超過一頁上限");
  if(w<=640&&cards.length===3&&!(cards[1].top>=cards[0].bottom-1&&cards[2].top>=cards[1].bottom-1))errors.push("手機模式卡未直向排列");
  if(w>=1024&&cards.length===3&&Math.abs(cards[0].top-cards[2].top)>1)errors.push("桌面模式卡未同一排");
  return errors;
@@ -49,17 +53,32 @@ function inspect(w,id){
 (async()=>{
  const issues=[];let checked=0;
  try{
-  await loaded(test,"../index.html?v=20261222-ledger4#home");
+  await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30#home");
   for(const w of widths){
    test.style.width=w+"px";await paint();
    for(const id of routes){
     await navigate(id);const errors=inspect(w,id);checked++;
     if(errors.length)issues.push(w+"px / "+id+": "+errors.join("；"));
    }
+   // Check the second step of quick capture, the complete capture selector,
+   // and the administrator add form in the isolated fixture.
+   role("S01");await navigate("quick");act('[data-action="person"]');await paint();
+   let errors=inspect(w,"quick-entry");checked++;
+   if(errors.length)issues.push(w+"px / 快速紀錄表單: "+errors.join("；"));
+   act('[data-action="quickChoose"]');await navigate("complete");act('[data-action="newFull"]');await paint();
+   errors=inspect(w,"full-entry");checked++;
+   if(errors.length)issues.push(w+"px / 完整紀錄選人: "+errors.join("；"));
+   act('[data-action="person"]');await paint();errors=inspect(w,"full-form");checked++;
+   if(errors.length)issues.push(w+"px / 完整紀錄表單: "+errors.join("；"));
+   act('[data-action="closeFullNew"]');role("A01");await navigate("residents");act('[data-action="newProfile"]');await paint();
+   errors=inspect(w,"profile-form");checked++;
+   if(errors.length)issues.push(w+"px / 新增長者: "+errors.join("；"));
+   // Discard this unsaved draft without invoking a browser alert.
+   await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30#home");await paint();
   }
   status.textContent=issues.length?checked+" 個版面組合，"+issues.length+" 個待修正。":checked+" 個版面組合全部通過。";
   status.className=issues.length?"fail":"pass";
-  results.textContent=issues.length?issues.join("\n"):"320、360、390、430、640、768、1024px × 8 個頁面\n已檢查橫向溢出、控制項邊界及模式卡排列。";
+  results.textContent=issues.length?issues.join("\n"):"320、360、390、430、640、768、1024px × 12 個頁面狀態\n已檢查 30 位長者清單分頁、表單、橫向溢出與控制項邊界。";
  }catch(e){status.textContent="測試未完成："+e.message;status.className="fail";}
 })();
 </script>

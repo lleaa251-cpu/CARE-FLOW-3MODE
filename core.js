@@ -32,13 +32,49 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const known=x=>x!==null&&x!==undefined&&String(x).trim()!=="";
 const role=id=>staff.find(s=>s.id===id);
 const resident=(state,id)=>state.residents.find(r=>r.id===id);
+/* Old local data has no active/assignee fields. Read it compatibly without resetting records. */
+const isActive=r=>!!r&&r.active!==false;
+const caregiverIds=staff.filter(s=>s.role==="照服員").map(s=>s.id);
+const assignee=r=>r?.assignee!==undefined?r.assignee:(r?.group==="A 組"?"S01":r?.group==="B 組"?"S02":"");
+const activeResidents=state=>state.residents.filter(isActive);
+const personOrder=(a,b)=>String(a.group).localeCompare(String(b.group),"zh-Hant",{numeric:true})||String(a.seat).localeCompare(String(b.seat),"zh-Hant",{numeric:true})||a.id.localeCompare(b.id,"en",{numeric:true});
+const safePhoto=p=>typeof p==="string"&&p.length<=160000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p);
+function residentSearch(state,{scope="all",group="",query="",includeInactive=false,operator=state.operator,excludeActive=false}={}){
+ const q=String(query).trim().normalize("NFKC").toLowerCase();
+ return state.residents.filter(r=>(includeInactive||isActive(r))&&(!excludeActive||!isActive(r))&&(scope!=="mine"||assignee(r)===operator)&&(!group||r.group===group)&&(!q||[r.name,r.id,r.seat,r.group].some(v=>String(v??"").normalize("NFKC").toLowerCase().includes(q)))).sort(personOrder);
+}
+function nextResidentId(state){
+ let n=1;while(resident(state,"L"+String(n).padStart(2,"0")))n++;return "L"+String(n).padStart(2,"0");
+}
+function saveResident(state,input,operator,{editId=null}={}){
+ if(!role(operator)?.manage)throw Error("僅行政／主管可管理長者");
+ const original=editId?resident(state,editId):null;
+ if(editId&&!original)throw Error("找不到原長者");
+ const id=String(input.id??"").trim().toUpperCase(),name=String(input.name??"").trim(),group=String(input.group??"").trim(),seat=String(input.seat??"").trim(),assigned=String(input.assignee??""),notice=String(input.notice??"").trim(),photo=input.photo??"";
+ if(!/^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(id))throw Error("長者編號限 1–20 個英數字、底線或連字號");
+ if(original&&id!==original.id)throw Error("已建立的長者編號不可變更");
+ if(!original&&resident(state,id))throw Error("長者編號已存在（含停用長者）");
+ if(!name||name.length>30||!group||group.length>20||!seat||seat.length>20)throw Error("請填寫姓名、組別與座位（姓名最多 30 字）");
+ if(assigned&&!caregiverIds.includes(assigned))throw Error("請選擇有效的負責照服員");
+ if(notice.length>500)throw Error("照護注意事項最多 500 字");
+ if(photo!==""&&!safePhoto(photo))throw Error("大頭照格式無效或過大，請重新選擇");
+ if(!Array.isArray(input.plan)||!input.plan.length||input.plan.some(k=>!categories[k]))throw Error("請至少選擇一項有效的每日照護計畫");
+ const profile={...original,id,name,group,seat,assignee:assigned,notice,photo,plan:[...new Set(input.plan)],active:original?isActive(original):true};
+ return {...state,residents:original?state.residents.map(r=>r.id===id?profile:r):[...state.residents,profile]};
+}
+function setResidentActive(state,id,operator,active){
+ if(!role(operator)?.manage)throw Error("僅行政／主管可管理長者");
+ const r=resident(state,id);if(!r)throw Error("找不到長者");
+ if(typeof active!=="boolean")throw Error("無效狀態");
+ return {...state,residents:state.residents.map(p=>p.id===id?{...p,active}:p)};
+}
 const canReview=(operator,category)=>Boolean(categories[category]&&(categories[category].clinical?role(operator)?.reviewClinical:role(operator)?.reviewGeneral));
 const statusLabel={draft:"草稿待補登",pending:"待覆核",returned:"退回補正",confirmed:"已覆核"};
 function seed(){
  const day=today(),residents=[
-  {id:"L01",name:"王伯伯",group:"A 組",seat:"01",plan:[...defaultPlans],notice:"行走需陪同，吞嚥時留意。"},
-  {id:"L02",name:"李奶奶",group:"A 組",seat:"02",plan:["attendance","water","toilet","meal","activity"],notice:"依個人照護計畫記錄。"},
-  {id:"L03",name:"陳阿嬤",group:"B 組",seat:"03",plan:["attendance","vital","meal","activity","safety"],notice:"外出活動須留意步態。"}
+  {id:"L01",name:"王伯伯",assignee:"S01",active:true,group:"A 組",seat:"01",plan:[...defaultPlans],notice:"行走需陪同，吞嚥時留意。"},
+  {id:"L02",name:"李奶奶",assignee:"S01",active:true,group:"A 組",seat:"02",plan:["attendance","water","toilet","meal","activity"],notice:"依個人照護計畫記錄。"},
+  {id:"L03",name:"陳阿嬤",assignee:"S02",active:true,group:"B 組",seat:"03",plan:["attendance","vital","meal","activity","safety"],notice:"外出活動須留意步態。"}
  ];
  const r=(id,residentId,time,category,values,status="confirmed",note="")=>({id,residentId,date:day,time,category,values,status,note,staffId:"S01",createdAt:day+"T"+time+":00+08:00",updatedAt:day+"T"+time+":00+08:00",history:[],reviewer:status==="confirmed"?(categories[category].clinical?"N01":"A01"):null});
  return {version:VERSION,operator:"S01",residents,records:[
@@ -56,6 +92,14 @@ function seed(){
   r("R12","L03","09:30","medication",{status:"已配合"},"pending"),
   r("R13","L03","10:25","safety",{event:"情緒異常",action:"陪伴安撫並回報護理人員"},"pending","活動時出現焦躁，已陪伴並交接。")
  ],handoffs:[]};
+}
+function demoRoster(){
+ let state=seed();
+ for(let i=4;i<=30;i++){
+  const n=String(i).padStart(2,"0"),group=["A 組","B 組","C 組"][Math.floor((i-1)/10)],assigned=i%2===0?"S01":"S02";
+  state=saveResident(state,{id:"L"+n,name:"測試長者"+n,group,seat:n,assignee:assigned,notice:"",plan:defaultPlans,photo:""},"A01");
+ }
+ return state;
 }
 function validateRecord(r,state,{complete=true}={}){
  const errors=[],meta=categories[r.category];
@@ -88,6 +132,7 @@ function saveRecord(state,input,operator,{send=false}={}){
  if(!role(operator)?.create)throw Error("目前身分不能新增或補登");
  const previous=input.id?state.records.find(r=>r.id===input.id):null;
  if(input.id&&!previous)throw Error("找不到原始紀錄");
+ if(!previous&&!isActive(resident(state,input.residentId)))throw Error("請選擇在案長者；停用長者僅保留既有紀錄");
  if(previous&&(!["draft","returned"].includes(previous.status)||previous.staffId!==operator))throw Error("僅原登錄人員可補登自己的草稿或退回紀錄");
  if(previous&&(input.residentId!==previous.residentId||input.date!==previous.date||input.category!==previous.category))throw Error("補登不可變更原長者、日期及類別；請另建正確紀錄");
  const stamp=new Date().toISOString(),record={id:previous?.id||uid(),residentId:input.residentId,date:input.date,time:input.time,category:input.category,values:normalizeValues(input.category,input.values),note:String(input.note||"").trim().slice(0,500),staffId:operator,status:send?"pending":"draft",createdAt:previous?.createdAt||stamp,updatedAt:stamp,history:previous?[...(previous.history||[]),{at:stamp,by:operator,action:"補登",before:{values:clone(previous.values),time:previous.time,note:previous.note,status:previous.status}}]:[],reviewer:null,reviewNote:previous?.reviewNote||""};
@@ -177,14 +222,14 @@ function familySummary(state,id,date){
   if(r.category==="attendance")lines.push(r.time+" "+v.event);
  }
  const pending=state.records.filter(r=>r.residentId===id&&r.date===date&&r.status!=="confirmed").length;
- return {lines,pending,missing:planStatus(state,id,date).filter(x=>x.status==="missing").length};
+ return {lines,pending,missing:(isActive(resident(state,id))?planStatus(state,id,date):[]).filter(x=>x.status==="missing").length};
 }
 function validateState(s){
  if(!s||s.version!==VERSION||!Array.isArray(s.records)||!Array.isArray(s.residents)||!s.residents.length||!role(s.operator)||!Array.isArray(s.handoffs))throw Error("本機資料格式不相容");
  const ids=new Set(s.residents.map(r=>r.id));
- if(ids.size!==s.residents.length||s.residents.some(r=>!Array.isArray(r.plan)||r.plan.some(k=>!categories[k]))||s.records.some(r=>!ids.has(r.residentId)||!categories[r.category]||!statusLabel[r.status]||!role(r.staffId)||!r.values))throw Error("本機資料內容不相容");
+ if(ids.size!==s.residents.length||s.residents.some(r=>!Array.isArray(r.plan)||r.plan.some(k=>!categories[k])||(r.active!==undefined&&typeof r.active!=="boolean")||(r.assignee!==undefined&&r.assignee!==""&&!caregiverIds.includes(r.assignee))||(r.photo!==undefined&&r.photo!==""&&!safePhoto(r.photo)))||s.records.some(r=>!ids.has(r.residentId)||!categories[r.category]||!statusLabel[r.status]||!role(r.staffId)||!r.values))throw Error("本機資料內容不相容");
  return s;
 }
-return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,canReview,statusLabel,seed,clone,uid,known,validateRecord,saveRecord,batchSave,saveDrafts,review,requiresIndividualReview,canBatchReview,reviewMany,planStatus,describe,familySummary,validateState};
+return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,isActive,assignee,activeResidents,residentSearch,nextResidentId,safePhoto,saveResident,setResidentActive,canReview,statusLabel,seed,demoRoster,clone,uid,known,validateRecord,saveRecord,batchSave,saveDrafts,review,requiresIndividualReview,canBatchReview,reviewMany,planStatus,describe,familySummary,validateState};
 });
 
