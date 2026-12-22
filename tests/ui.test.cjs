@@ -6,9 +6,10 @@ test('each route renders its main UI without throwing',()=>{
  const doc={querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll(){return []},addEventListener(){}};
  const env={CareModel:M,document:doc,location,localStorage:{getItem:()=>null,setItem:()=>{}},window:{addEventListener(k,fn){listeners[k]=fn;},scrollTo(){}},setTimeout,clearTimeout,console};
  vm.runInNewContext(source,env);
- const views={home:'選擇紀錄方式',progress:'今日長者紀錄進度',quick:'選擇長者',complete:'待補登清單',batch:'批量照護紀錄',residents:'長者清單',review:'紀錄清單',reports:'機構照護摘要'};
+ const views={home:'今日工作',progress:'今日長者紀錄進度',quick:'選擇長者',complete:'待補登清單',batch:'批量照護紀錄',residents:'長者清單',review:'紀錄清單',reports:'機構照護摘要'};
  for(const [route,label] of Object.entries(views)){location.hash='#'+route;listeners.hashchange();const html=nodes.get('#app').innerHTML;assert.ok(html.includes(label),route);
   if(route==='home'){
+   assert.ok(html.includes('照護紀錄')&&html.includes('href="#todos"')&&!html.includes('featured'));
    assert.equal((html.match(/data-action="mode"/g)||[]).length,3);
    assert.ok(!html.includes('entry-panel')&&!html.includes('class="metrics"')&&!html.includes('id="workDate"'),'home is a choice-only portal');
    assert.ok(html.includes('href="#progress"')&&html.includes('href="#residents"')&&html.includes('href="#review"')&&html.includes('href="#reports"'),'all secondary pages remain reachable');
@@ -100,4 +101,30 @@ test('30-person list is paginated; adding, selecting, saving, then disabling a r
  await click('profileList');change({rosterStatus:'profiles'},'inactive');assert.ok(html().includes('虛構林阿姨'));
  role('S01');route('quick');input({rosterQuery:'quick'},'L31');assert.ok(roster('quick').includes('0 位符合條件'));
  route('complete');assert.ok(html().includes('虛構林阿姨')&&html().includes('180 mL'));
+});
+
+test('home totals follow role, date, actual review status and handoffs without rewriting records',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),nodes=new Map(),listeners={},events={},location={hash:'#home'};
+ const seed=M.seed(),date=M.today();seed.handoffs=[{id:'H1',from:'S01',to:'S02',text:'測試交班',date,done:false},{id:'H2',from:'S01',to:'S02',text:'已完成事項',date,done:true}];
+ let data=JSON.stringify(seed);
+ const node=()=>({innerHTML:'',textContent:'',hidden:false,value:'',addEventListener(k,fn){this[k]=fn;},classList:{toggle(){}},setAttribute(){},removeAttribute(){}});
+ const doc={querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll(){return []},addEventListener(k,fn){events[k]=fn;}};
+ const env={CareModel:M,document:doc,location,localStorage:{getItem:()=>data,setItem:(k,v)=>{data=v;}},window:{addEventListener(k,fn){listeners[k]=fn;},scrollTo(){}},setTimeout:()=>0,clearTimeout:()=>{},confirm:()=>true,console};
+ vm.runInNewContext(source,env);
+ const html=()=>nodes.get('#app').innerHTML,route=r=>{location.hash='#'+r;listeners.hashchange();},role=r=>nodes.get('#operator').change({target:{value:r}}),click=async(action,more={})=>events.click({target:{closest:()=>({dataset:{action,...more},disabled:false})}});
+ const check=()=>{const s=JSON.parse(data),items=s.records.filter(r=>(r.staffId===s.operator&&['draft','returned'].includes(r.status)&&M.role(s.operator).create)||(r.status==='pending'&&M.canReview(s.operator,r.category))).length+s.handoffs.filter(h=>h.to===s.operator&&!h.done).length;
+  const plans=M.activeResidents(s).flatMap(r=>M.planStatus(s,r.id,date)),done=plans.filter(p=>p.status==='confirmed').length;
+  assert.ok(html().includes('id="home-todo-count">'+items+'<small>'));
+  assert.ok(html().includes('id="home-progress-rate">'+(plans.length?Math.floor(done*100/plans.length)+'<small>%</small>':'—')));
+ };
+ check();
+ role('S02');check();assert.ok(html().includes('id="home-todo-count">1<small>'));
+ route('todos');await click('finishHandoff',{id:'H1'});route('home');check();assert.ok(html().includes('id="home-todo-count">0<small>'));
+ role('A01');check();
+ route('review');await click('reviewPickGroup',{id:'L02'});await click('confirmReviewPicked');route('home');check();
+ route('progress');nodes.get('#app').change({target:{id:'progressDate',dataset:{},value:'2020-01-01'}});
+ assert.ok(html().includes('歷史進度'));route('home');check();route('progress');assert.ok(html().includes('id="progressDate" value="'+date+'"'));
+ const after=JSON.parse(data);assert.equal(after.records.length,seed.records.length);assert.equal(after.residents.length,seed.residents.length);
+ assert.equal(after.handoffs[0].done,true);
+ const disabled={...after,residents:after.residents.map(r=>({...r,active:false}))};data=JSON.stringify(disabled);location.hash='#home';vm.runInNewContext(source,env);check();assert.ok(html().includes('今日無照護計畫'));
 });

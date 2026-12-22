@@ -3,7 +3,7 @@
 const M=CareModel, $=s=>document.querySelector(s), app=$("#app");
 const E=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const cat=M.categories, entries=Object.entries(cat), dateText=d=>d?.replaceAll("-","/")||"", today=M.today;
-let state, raw=null, storageOK=true, warning="", view="home", toastTimer, selected=null, category="toilet", workDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId=null, batchCategory="activity", batchRows=Object.create(null), lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
+let state, raw=null, storageOK=true, warning="", view="home", toastTimer, selected=null, category="toilet", workDate=today(), progressDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId=null, batchCategory="activity", batchRows=Object.create(null), lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
 let capture={values:{},note:"",date:today(),time:M.clock()}, fullNew={values:{},note:"",date:today(),time:M.clock()};
 let fullDate=today(),fullResident="all",fullPerson=null,fullCategory="toilet",fullNewVisible=false,reviewResident="all";
 const expandedLedgers=new Set();
@@ -74,14 +74,23 @@ function go(v){if(location.hash==="#"+v){view=v;render();}else location.hash=v;}
 const head=(title,subtitle,extra="")=>'<div class="page-heading"><div><h1>'+E(title)+'</h1>'+(subtitle?'<p>'+E(subtitle)+'</p>':"")+'</div>'+extra+'</div>';
 const panelHead=(title,subtitle="",extra="")=>'<div class="panel-head"><div><h2>'+E(title)+'</h2>'+(subtitle?'<p>'+E(subtitle)+'</p>':"")+'</div>'+extra+'</div>';
 function dateField(id,value,label="照護日期"){return '<label class="field"><span>'+E(label)+'</span><input type="date" id="'+id+'" value="'+E(value)+'" max="'+today()+'" required></label>';}
-function modes(){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card '+(key==="quick"?"featured":"")+'">'+icon(symbol)+'<strong>'+E(title)+'</strong><p>'+E(content)+'</p><span class="mode-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';}
+function modes(){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card">'+icon(symbol)+'<strong>'+E(title)+'</strong><p>'+E(content)+'</p><span class="mode-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';}
+function planProgress(date){
+ const plans=activeList().flatMap(r=>M.planStatus(state,r.id,date)),checked=plans.filter(p=>p.status==="confirmed").length,total=plans.length;
+ return {checked,total,percent:total?Math.floor(checked*100/total):null};
+}
+function incomingHandoffs(){return state.handoffs.filter(h=>h.to===state.operator&&!h.done);}
 function homeView(){
- return '<section class="home-portal"><div class="page-heading home-heading"><h1>選擇紀錄方式</h1></div><div class="home-tools"><a class="home-tool" href="#todos">我的待辦（'+(todoItems().length+state.handoffs.filter(h=>h.to===state.operator&&!h.done).length)+'） ›</a></div>'+modes()+
- '<div class="home-tools"><a class="home-tool" href="#progress">今日進度 <span aria-hidden="true">›</span></a>'+(operator().manage?'<a class="home-tool" href="#residents">長者管理 <span aria-hidden="true">›</span></a>':"")+'<details class="home-more"><summary class="home-tool">其他功能 <span aria-hidden="true">⌄</span></summary><div class="home-more-links">'+(!operator().manage?'<a href="#residents">長者管理 <span aria-hidden="true">›</span></a>':"")+'<a href="#review">紀錄與覆核 <span aria-hidden="true">›</span></a><a href="#reports">報告與交班 <span aria-hidden="true">›</span></a></div></details></div></section>';
+ const count=todoItems().length+incomingHandoffs().length,{checked,total,percent}=planProgress(today());
+ return '<section class="home-portal"><section class="home-section" aria-labelledby="home-work-heading"><h1 id="home-work-heading">今日工作</h1><div class="home-summary-grid">'+
+ '<a class="home-summary-card" href="#todos"><span class="home-summary-label">我的待辦 <span aria-hidden="true">›</span></span><strong id="home-todo-count">'+count+'<small> 項</small></strong><span class="home-summary-caption">待處理紀錄與交班</span></a>'+
+ '<a class="home-summary-card" href="#progress"><span class="home-summary-label">今日進度 <span aria-hidden="true">›</span></span><strong id="home-progress-rate">'+(percent===null?"—":percent+'<small>%</small>')+'</strong><span class="home-summary-caption">'+(total?checked+'/'+total+' 項已覆核':"今日無照護計畫")+'</span></a></div></section>'+
+ '<section class="home-section" aria-labelledby="home-record-heading"><h2 id="home-record-heading">照護紀錄</h2>'+modes()+'</section>'+
+ '<details class="home-more home-bottom"><summary class="home-tool">其他功能 <span aria-hidden="true">⌄</span></summary><div class="home-more-links"><a href="#residents">長者管理 <span aria-hidden="true">›</span></a><a href="#review">紀錄與覆核 <span aria-hidden="true">›</span></a><a href="#reports">報告與交班 <span aria-hidden="true">›</span></a></div></details></section>';
 }
 function stats(){
- const records=dayRecords(),plans=activeList().flatMap(r=>M.planStatus(state,r.id,workDate)),checked=plans.filter(p=>p.status==="confirmed").length;
- return '<div class="metrics"><div><strong>'+activeList().length+'</strong><span>在案長者</span></div><div><strong>'+records.filter(r=>r.status==="draft"||r.status==="returned").length+'</strong><span>待補登草稿</span></div><div><strong>'+records.filter(r=>r.status==="pending").length+'</strong><span>待人工覆核</span></div><div><strong>'+checked+'/'+plans.length+'</strong><span>計畫項目已覆核</span></div></div>';
+ const records=dayRecords(progressDate),{checked,total}=planProgress(progressDate);
+ return '<div class="metrics"><div><strong>'+activeList().length+'</strong><span>在案長者</span></div><div><strong>'+records.filter(r=>r.status==="draft"||r.status==="returned").length+'</strong><span>待補登草稿</span></div><div><strong>'+records.filter(r=>r.status==="pending").length+'</strong><span>待人工覆核</span></div><div><strong>'+checked+'/'+total+'</strong><span>計畫項目已覆核</span></div></div>';
 }
 function categories(active,disabled=false,batch=false){return '<div class="category-list" aria-label="紀錄類別">'+entries.filter(([,m])=>!batch||m.batch).map(([k,m])=>'<button type="button" data-action="'+(batch?"batchcat":"category")+'" data-key="'+E(k)+'" class="category '+(active===k?"selected":"")+'" aria-pressed="'+(active===k)+'" '+(disabled?"disabled":"")+'>'+E(m.label)+'</button>').join("")+'</div>';}
 function fieldHTML(meta,values,prefix,{compact=false}={}){
@@ -111,10 +120,10 @@ function quickForm(){
  '<div class="button-row">'+btn("暫存並返回長者清單","quickSave","","primary")+'</div></div></section>';
 }
 function progressPersonRow(r){
- const plan=M.planStatus(state,r.id,workDate),done=plan.filter(p=>p.status==="confirmed").length;
+ const plan=M.planStatus(state,r.id,progressDate),done=plan.filter(p=>p.status==="confirmed").length;
  return '<article class="progress-row"><div class="progress-person">'+photo(r)+'<div><b>'+E(r.name)+'</b><small>'+E(personMeta(r))+'</small></div><strong>'+done+'/'+plan.length+'</strong></div><div class="plan-chips">'+plan.map(p=>'<span class="chip '+p.status+'">'+E(cat[p.category].label)+' · '+E(status[p.status])+'</span>').join("")+'</div></article>';
 }
-function progress(){return '<section class="panel progress-panel">'+panelHead("今日長者紀錄進度","依在案長者目前的個別照護計畫比對。")+'<div class="entry-body">'+rosterUI("progress")+'</div></section>';}
+function progress(){return '<section class="panel progress-panel">'+panelHead(progressDate===today()?"今日長者紀錄進度":"長者紀錄進度","依在案長者目前的個別照護計畫比對。")+'<div class="entry-body">'+rosterUI("progress")+'</div></section>';}
 const workDateControl=()=>'<div class="date-control">'+dateField("workDate",workDate,"工作日期")+'</div>';
 const backHome=()=>'<a class="back-home" href="#home"><span aria-hidden="true">‹</span> 返回首頁</a>';
 function recordView(active){
@@ -122,7 +131,7 @@ function recordView(active){
  return backHome()+head(info[2],active==="quick"?"":info[3],active==="complete"?'<div class="date-control">'+dateField("fullDate",fullDate,"紀錄日期")+'</div>':active==="batch"?workDateControl():"")+(active==="quick"?quickForm():active==="complete"?completeForm():batchForm());
 }
 function progressView(){
- return backHome()+head("今日進度","確認各長者的紀錄與覆核狀態。",workDateControl())+stats()+progress();
+ return backHome()+head(progressDate===today()?"今日進度":"歷史進度","確認各長者的紀錄與覆核狀態。",'<div class="date-control">'+dateField("progressDate",progressDate,"查詢日期")+'</div>')+stats()+progress();
 }
 function drafts(){return sorted(state.records.filter(r=>mine(r)&&["draft","returned"].includes(r.status)));}
 function recordCard(r,{action="",extra=""}={}){
@@ -261,7 +270,7 @@ function todoItems(){
  return state.records.filter(r=>draftEligible(r)||r.status==="pending"&&M.canReview(state.operator,r.category));
 }
 function todoView(){
- const items=todoItems(), incoming=state.handoffs.filter(h=>h.to===state.operator&&!h.done), outgoing=state.handoffs.filter(h=>h.from===state.operator);
+ const items=todoItems(), incoming=incomingHandoffs(), outgoing=state.handoffs.filter(h=>h.from===state.operator);
  return backHome()+head("我的待辦","直接處理原始紀錄，不必重新閱讀整份日報。")+
  '<section class="panel entry-panel">'+panelHead("待處理紀錄",items.length+" 筆")+'<div class="entry-body">'+(items.map(r=>recordCard(r,{action:btn("前往處理",draftEligible(r)?"toEdit":"todoReview",'data-id="'+E(r.id)+'"')})).join("")||'<p>目前沒有待處理紀錄。</p>')+'</div></section>'+
  '<section class="panel entry-panel">'+panelHead("接班事項",incoming.length+" 項")+'<div class="entry-body">'+(incoming.map(h=>'<article class="record-card"><b>'+E(h.text)+'</b><p>交班者：'+E(M.role(h.from)?.name)+' · '+E(h.date)+'</p>'+btn("確認已處理","finishHandoff",'data-id="'+E(h.id)+'"')+'</article>').join("")||'<p>目前沒有接班事項。</p>')+'</div></section>'+
@@ -278,7 +287,8 @@ function reportsView(){
  '<div class="button-row">'+btn("複製摘要","copyReport")+btn("下載文字檔","downloadReport","","primary")+'</div></section>';
 }
 function render(){
- view=route(); const active=view;
+ const next=route();if(view==="home"&&next==="progress"){progressDate=today();roster.progress.page=0;}
+ view=next; const active=view;
  const focused=["home","quick","complete","batch","progress","residents"].includes(active);
  const page=active==="home"?homeView():active==="progress"?progressView():["quick","complete","batch"].includes(active)?recordView(active):active==="residents"?residentView():active==="review"?reviewView():active==="todos"?todoView():reportsView();
  app.classList.toggle("home-page",active==="home");
@@ -484,6 +494,7 @@ app.addEventListener("change",e=>{
  if(el.id==="profilePhoto"){readPhoto(el.files?.[0]);return;}
  if(el.dataset.batchPerson){const id=el.dataset.batchPerson;batchRows[id]={...(batchRows[id]||{}),selected:el.checked,values:batchRows[id]?.values||{}};lastBatch=null;batchConfirmed=false;render();}
  if(el.id==="batchConfirmed"){batchConfirmed=el.checked;document.querySelectorAll('[data-action="batchDraft"],[data-action="batchCommit"]').forEach(x=>x.disabled=!batchConfirmed);}
+ if(el.id==="progressDate"&&M.validDate(el.value)&&el.value<=today()){progressDate=el.value;roster.progress.page=0;render();return;}
  if(el.id==="workDate"&&M.validDate(el.value)&&el.value<=today()){const unsaved=[capture,fullNew].some(f=>Object.values(f.values).some(M.known)||M.known(f.note))||Object.values(batchCommon).some(M.known)||batchSelection().length;if(unsaved&&!confirm("切換工作日期會清除未暫存的輸入，確定切換？")){el.value=workDate;return;}workDate=el.value;resetEntry();batchRows=Object.create(null);batchCommon={};batchDate=workDate;batchTime=workDate===today()?M.clock():"";lastBatch=null;batchConfirmed=false;render();}
  if(el.dataset.fullPick){const r=state.records.find(x=>x.id===el.dataset.fullPick);if(r&&draftEligible(r)){if(el.checked)fullPicked.add(r.id);else fullPicked.delete(r.id);render();}return;}
  if(el.dataset.reviewPick){const r=state.records.find(x=>x.id===el.dataset.reviewPick);if(r&&reviewReady(r)){if(el.checked)reviewPicked.add(r.id);else reviewPicked.delete(r.id);render();}return;}

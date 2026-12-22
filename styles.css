@@ -152,24 +152,34 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 /* A minimal, task-first home portal. Detailed forms and progress are separate pages. */
 .topbar.focused-header .main-nav{display:none}
-.app.home-page{max-width:960px;padding-top:clamp(42px,9vh,92px);min-height:calc(100vh - 160px)}
-.home-portal{max-width:850px;margin:0 auto}
-.home-heading{justify-content:center;align-items:center;margin-bottom:26px;text-align:center}
-.home-heading h1{font-size:clamp(28px,3.4vw,36px);letter-spacing:-.035em;margin:0}
-.home-page .mode-grid{gap:14px;margin:0 0 20px}
-.home-page .mode-card{position:relative;min-height:166px;padding:22px 20px;gap:9px;justify-content:center;border-radius:16px;min-width:0;box-shadow:0 3px 13px #162b1c08;transform:none}
-.home-page .mode-card.featured{border:1.5px solid var(--teal);background:#f1faf5}
-.home-page .mode-card:hover{border-color:var(--teal);background:#f3faf6}
-.home-page .mode-symbol{width:48px;height:48px;font-size:28px;border-radius:12px;margin:0 0 4px;background:#eef4f0;color:var(--teal-dark);border-color:#e0eae4}
-.home-page .featured .mode-symbol{background:#dff2e9;color:var(--teal)}
-.home-page .mode-card strong{font-size:22px;line-height:1.3}
-.home-page .mode-card p{font-size:14px;line-height:1.4;color:var(--muted);margin:0}
-.home-page .mode-card>.mode-arrow{position:absolute;right:16px;top:16px;font-size:28px;color:#72867b;font-weight:400;line-height:1}
+.app.home-page{max-width:960px;padding-top:28px;min-height:calc(100vh - 160px)}
+.home-portal{max-width:850px;margin:0 auto;display:grid;gap:24px}
+.home-section{min-width:0}
+.home-section h1,.home-section h2{font-size:22px;line-height:1.3;font-weight:750;letter-spacing:-.025em;margin:0 0 10px}
+.home-section h1{font-size:26px}
+.home-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.home-summary-card{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:14px 18px;min-width:0;min-height:104px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.home-summary-card:hover{background:#f3faf6;border-color:#91c9bb}
+.home-summary-label{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:15px;font-weight:700}
+.home-summary-label>span{font-size:23px;line-height:1;color:var(--muted)}
+.home-summary-card strong{font-size:32px;color:var(--teal-dark);line-height:1.15;font-variant-numeric:tabular-nums}
+.home-summary-card strong small{font-size:16px;font-weight:650}
+.home-summary-caption{font-size:13px;line-height:1.4;color:var(--muted)}
+.home-page .mode-grid{gap:12px;margin:0;grid-auto-rows:1fr}
+.home-page .mode-card{position:relative;min-height:126px;padding:14px 16px;gap:6px;justify-content:center;border-radius:14px;min-width:0;box-shadow:var(--shadow);transform:none;background:#fff;border:1px solid var(--line)}
+.home-page .mode-card:hover{border-color:#91c9bb;background:#f3faf6}
+.home-page .mode-symbol{width:36px;height:36px;font-size:22px;border-radius:9px;margin:0 0 2px;background:#eef4f0;color:var(--teal-dark);border-color:#e0eae4}
+.home-page .mode-card strong{font-size:18px;line-height:1.3}
+.home-page .mode-card p{font-size:13px;line-height:1.4;color:var(--muted);margin:0}
+.home-page .mode-card>.mode-arrow{position:absolute;right:14px;top:14px;font-size:24px;color:var(--muted);font-weight:400;line-height:1}
 .home-tools{display:flex;align-items:flex-start;justify-content:center;gap:10px;flex-wrap:wrap;max-width:540px;margin:0 auto}
 .home-tool{display:flex;min-height:48px;align-items:center;justify-content:center;gap:12px;padding:10px 18px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--teal-dark);font-weight:650;font-size:14px;text-align:center;cursor:pointer}
 .home-tool:hover,.home-more-links a:hover{background:var(--mint)}
 .home-tool span,.home-more-links span{font-size:20px;line-height:1;color:var(--teal)}
 .home-more{flex:0 1 150px;min-width:0}
+.home-bottom{width:100%;min-width:0}
+.home-bottom .home-tool{width:100%;justify-content:space-between;padding:10px 14px}
+.home-bottom .home-more-links a{font-size:14px;padding:8px 10px}
 .home-more summary{list-style:none}
 .home-more summary::-webkit-details-marker{display:none}
 .home-more[open] summary span{transform:rotate(180deg)}
@@ -179,25 +189,29 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .back-home span{font-size:26px;line-height:1}
 .back-home:hover{background:var(--mint)}
 @media(max-width:640px){
- .app.home-page{padding-top:28px;min-height:0;padding-bottom:28px}
- .home-heading{align-items:center;text-align:center;margin-bottom:22px}
- .home-heading h1{font-size:27px}
- .home-page .mode-grid{gap:10px;margin-bottom:18px}
- .home-page .mode-card{display:grid;position:relative;grid-template-columns:48px minmax(0,1fr) 16px;grid-template-rows:auto auto;align-items:center;justify-content:start;column-gap:13px;row-gap:4px;min-height:96px;padding:15px 14px;border-radius:13px}
- .home-page .mode-card.featured{border-width:1.5px}
- .home-page .mode-symbol{grid-column:1;grid-row:1/span 2;width:48px;height:48px;align-self:center;margin:0}
- .home-page .mode-card strong{grid-column:2;grid-row:1;font-size:21px;line-height:1.3}
- .home-page .mode-card p{grid-column:2;grid-row:2;font-size:14px;line-height:1.4}
- .home-page .mode-card>.mode-arrow{position:static;grid-column:3;grid-row:1/span 2;font-size:25px;justify-self:center;align-self:center}
+ .app.home-page{padding-top:18px;min-height:0;padding-bottom:24px}
+ .home-portal{gap:20px}
+ .home-section h1{font-size:23px}
+ .home-section h2{font-size:20px}
+ .home-summary-grid{gap:8px}
+ .home-summary-card{min-height:102px;padding:10px 12px}
+ .home-summary-card strong{font-size:30px}
+ .home-summary-caption{font-size:12px}
+ .home-page .mode-grid{gap:8px;margin:0}
+ .home-page .mode-card{display:grid;position:relative;grid-template-columns:38px minmax(0,1fr) 16px;grid-template-rows:auto auto;align-items:center;justify-content:start;column-gap:11px;row-gap:3px;min-height:70px;padding:10px 12px;border-radius:12px}
+ .home-page .mode-symbol{grid-column:1;grid-row:1/span 2;width:36px;height:36px;align-self:center;margin:0}
+ .home-page .mode-card strong{grid-column:2;grid-row:1;font-size:17px;line-height:1.3}
+ .home-page .mode-card p{grid-column:2;grid-row:2;font-size:13px;line-height:1.4}
+ .home-page .mode-card>.mode-arrow{position:static;grid-column:3;grid-row:1/span 2;font-size:24px;justify-self:center;align-self:center}
  .home-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .home-tool{padding:10px 8px;width:100%;font-size:14px}
  .home-more-links a{font-size:13px}
  .back-home{margin-bottom:8px;padding:4px 5px;min-height:44px}
 }
 @media(max-width:360px){
- .home-page .mode-card{grid-template-columns:43px minmax(0,1fr) 14px;column-gap:10px;padding:12px 10px}
- .home-page .mode-symbol{width:43px;height:43px;font-size:25px}
- .home-page .mode-card strong{font-size:19px}
+ .home-page .mode-card{grid-template-columns:36px minmax(0,1fr) 14px;column-gap:8px;padding:10px}
+ .home-summary-card{padding:10px}
+ .home-page .mode-card strong{font-size:16px}
 }
 @media print{.back-home{display:none!important}}
 

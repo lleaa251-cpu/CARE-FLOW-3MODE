@@ -15,3 +15,13 @@ jobs:
       - run: node --check core.js
       - run: node --check app.js
       - run: node --test tests/*.test.cjs
+
+      - name: Install browser test dependency
+        run: npm install --no-save --package-lock=false playwright-core@1.57.0
+      - name: Check responsive homepage with Chrome
+        run: |
+          python3 -m http.server 8812 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8812/index.html > /dev/null && break; sleep 1; done
+          node tests/home-browser.cjs

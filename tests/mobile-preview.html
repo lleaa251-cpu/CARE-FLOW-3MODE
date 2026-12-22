@@ -15,13 +15,13 @@
 <label>頁面 <select id="route"><option value="home">首頁</option><option value="quick">快速紀錄</option><option value="progress">今日進度</option><option value="complete">完整紀錄</option><option value="batch">批量紀錄</option><option value="residents">長者管理</option><option value="review">紀錄與覆核</option><option value="reports">報告與交班</option></select></label>
 <p id="status" role="status">測試執行中…</p>
 <pre id="results" class="results">正在檢查各尺寸與頁面。</pre>
-<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261222-roster5&demoRoster=30#home"></iframe></div>
+<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261222-home8&demoRoster=30#home"></iframe></div>
 <iframe id="test" class="test-frame" title="自動化版面測試"></iframe>
 <script>
 const widths=[320,360,390,430,640,768,1024],routes=["home","quick","complete","batch","progress","residents","review","reports"];
 const preview=document.getElementById("preview"),test=document.getElementById("test"),width=document.getElementById("width"),route=document.getElementById("route"),status=document.getElementById("status"),results=document.getElementById("results");
 width.addEventListener("change",()=>{preview.style.width=width.value+"px";});
-route.addEventListener("change",()=>{preview.src="../index.html?v=20261222-roster5&demoRoster=30#"+route.value;});
+route.addEventListener("change",()=>{preview.src="../index.html?v=20261222-home8&demoRoster=30#"+route.value;});
 const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 function loaded(frame,url){return new Promise(resolve=>{frame.addEventListener("load",resolve,{once:true});frame.src=url;});}
 async function navigate(id){
@@ -34,7 +34,7 @@ function act(selector){const el=test.contentDocument.querySelector(selector);if(
 function role(id){const el=test.contentDocument.getElementById("operator");el.value=id;el.dispatchEvent(new test.contentWindow.Event("change",{bubbles:true}));}
 function inspect(w,id){
  const d=test.contentDocument,limit=d.documentElement.clientWidth,errors=[];
- if(!d.querySelector("#app .page-heading"))errors.push("頁面未完成載入");
+ if(!d.querySelector("#app .page-heading,#app .home-section h1"))errors.push("頁面未完成載入");
  if(d.documentElement.scrollWidth>limit+1)errors.push("內容橫向溢出 "+(d.documentElement.scrollWidth-limit)+"px");
  for(const el of d.querySelectorAll("button,select,input:not([type=hidden]),textarea,.main-nav a")){
   const rect=el.getBoundingClientRect();
@@ -42,18 +42,25 @@ function inspect(w,id){
   if(rect.left<-1||rect.right>limit+1)errors.push("控制項超出畫面 "+(el.textContent||el.getAttribute("aria-label")||el.id||el.className).trim().slice(0,24));
  }
  const cards=[...d.querySelectorAll(".mode-card")].map(el=>el.getBoundingClientRect());
- if(id==="home"&&(cards.length!==3||d.querySelector(".entry-panel,.metrics,#workDate")))errors.push("首頁不是獨立三模式入口");
+ if(id==="home"){
+  if(cards.length!==3||d.querySelector(".entry-panel,.metrics,#workDate,.mode-card.featured"))errors.push("首頁不是獨立三模式入口");
+  const summary=[...d.querySelectorAll(".home-summary-card")].map(el=>el.getBoundingClientRect()), bottom=d.querySelector(".home-bottom")?.getBoundingClientRect();
+  if(summary.length!==2||Math.abs(summary[0].top-summary[1].top)>1||Math.abs(summary[0].width-summary[1].width)>1)errors.push("待辦與進度未等寬並排");
+  if(cards.length===3&&(cards.some(c=>Math.abs(c.height-cards[0].height)>1||Math.abs(c.width-cards[0].width)>1)||cards.some(c=>c.bottom>bottom?.top+1)))errors.push("模式卡未等高等寬或其他功能未置底");
+  if(w<=640&&cards.some(c=>c.height>84||c.height<44))errors.push("手機模式卡高度不合理");
+  if(!d.querySelector("#home-todo-count")||!d.querySelector("#home-progress-rate"))errors.push("缺少動態數值");
+ }
  if(id!=="home"&&cards.length)errors.push("非首頁仍顯示模式卡");
  if(["quick","residents"].includes(id)&&d.querySelectorAll(".roster-person").length>6)errors.push("長者清單超過一頁上限");
  if(id==="batch"&&d.querySelectorAll(".batch-row").length>6)errors.push("批量長者清單超過一頁上限");
  if(w<=640&&cards.length===3&&!(cards[1].top>=cards[0].bottom-1&&cards[2].top>=cards[1].bottom-1))errors.push("手機模式卡未直向排列");
- if(w>=1024&&cards.length===3&&Math.abs(cards[0].top-cards[2].top)>1)errors.push("桌面模式卡未同一排");
+ if(w>640&&cards.length===3&&Math.abs(cards[0].top-cards[2].top)>1)errors.push("桌面模式卡未同一排");
  return errors;
 }
 (async()=>{
  const issues=[];let checked=0;
  try{
-  await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30#home");
+  await loaded(test,"../index.html?v=20261222-home8&demoRoster=30#home");
   for(const w of widths){
    test.style.width=w+"px";await paint();
    for(const id of routes){
@@ -74,11 +81,11 @@ function inspect(w,id){
    errors=inspect(w,"profile-form");checked++;
    if(errors.length)issues.push(w+"px / 新增長者: "+errors.join("；"));
    // Discard this unsaved draft without invoking a browser alert.
-   await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30&case="+w+"#home");await paint();
+   await loaded(test,"../index.html?v=20261222-home8&demoRoster=30&case="+w+"#home");await paint();
   }
   status.textContent=issues.length?checked+" 個版面組合，"+issues.length+" 個待修正。":checked+" 個版面組合全部通過。";
   status.className=issues.length?"fail":"pass";
-  results.textContent=issues.length?issues.join("\n"):"320、360、390、430、640、768、1024px × 12 個頁面狀態\n已檢查 30 位長者清單分頁、表單、橫向溢出與控制項邊界。";
+  results.textContent=issues.length?issues.join("\n"):"320、360、390、430、640、768、1024px × 12 個頁面狀態\n已檢查首頁雙欄摘要、三模式等高等寬、其他功能置底，以及 30 位長者清單分頁、表單、橫向溢出與控制項邊界。";
  }catch(e){status.textContent="測試未完成："+e.message;status.className="fail";}
 })();
 </script>
