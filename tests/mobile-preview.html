@@ -74,7 +74,7 @@ function inspect(w,id){
    errors=inspect(w,"profile-form");checked++;
    if(errors.length)issues.push(w+"px / 新增長者: "+errors.join("；"));
    // Discard this unsaved draft without invoking a browser alert.
-   await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30#home");await paint();
+   await loaded(test,"../index.html?v=20261222-roster5&demoRoster=30&case="+w+"#home");await paint();
   }
   status.textContent=issues.length?checked+" 個版面組合，"+issues.length+" 個待修正。":checked+" 個版面組合全部通過。";
   status.className=issues.length?"fail":"pass";
