@@ -6,6 +6,7 @@ const cat=M.categories, entries=Object.entries(cat), dateText=d=>d?.replaceAll("
 let state, raw=null, storageOK=true, warning="", view="home", toastTimer, selected=null, category="toilet", workDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId=null, batchCategory="activity", batchRows=Object.create(null), lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
 let capture={values:{},note:"",date:today(),time:M.clock()}, fullNew={values:{},note:"",date:today(),time:M.clock()};
 let fullDate=today(),fullResident="all",fullPerson=null,fullCategory="toilet",fullNewVisible=false,reviewResident="all";
+const expandedLedgers=new Set();
 const draftEdits=new Map(),draftOpen=new Set(),fullPicked=new Set(),reviewPicked=new Set();
 const stressDemo=typeof location.search==="string"&&new URLSearchParams(location.search).get("demoRoster")==="30";
 try{if(stressDemo)state=M.demoRoster();else{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M.seed();}}
@@ -68,14 +69,14 @@ const modeIcons={
 };
 function icon(key){return '<span class="mode-symbol" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">'+(modeIcons[key]||"")+'</svg></span>';} 
 const btn=(label,action,extra="",type="secondary")=>'<button type="button" class="button '+type+'" data-action="'+E(action)+'" '+extra+'>'+E(label)+'</button>';
-function route(){const hash=location.hash.slice(1);return ["home","quick","complete","batch","progress","residents","review","reports"].includes(hash)?hash:"home";}
+function route(){const hash=location.hash.slice(1);return ["home","quick","complete","batch","progress","residents","review","reports","todos"].includes(hash)?hash:"home";}
 function go(v){if(location.hash==="#"+v){view=v;render();}else location.hash=v;}
 const head=(title,subtitle,extra="")=>'<div class="page-heading"><div><h1>'+E(title)+'</h1>'+(subtitle?'<p>'+E(subtitle)+'</p>':"")+'</div>'+extra+'</div>';
 const panelHead=(title,subtitle="",extra="")=>'<div class="panel-head"><div><h2>'+E(title)+'</h2>'+(subtitle?'<p>'+E(subtitle)+'</p>':"")+'</div>'+extra+'</div>';
 function dateField(id,value,label="照護日期"){return '<label class="field"><span>'+E(label)+'</span><input type="date" id="'+id+'" value="'+E(value)+'" max="'+today()+'" required></label>';}
 function modes(){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card '+(key==="quick"?"featured":"")+'">'+icon(symbol)+'<strong>'+E(title)+'</strong><p>'+E(content)+'</p><span class="mode-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';}
 function homeView(){
- return '<section class="home-portal"><div class="page-heading home-heading"><h1>選擇紀錄方式</h1></div>'+modes()+
+ return '<section class="home-portal"><div class="page-heading home-heading"><h1>選擇紀錄方式</h1></div><div class="home-tools"><a class="home-tool" href="#todos">我的待辦（'+(todoItems().length+state.handoffs.filter(h=>h.to===state.operator&&!h.done).length)+'） ›</a></div>'+modes()+
  '<div class="home-tools"><a class="home-tool" href="#progress">今日進度 <span aria-hidden="true">›</span></a>'+(operator().manage?'<a class="home-tool" href="#residents">長者管理 <span aria-hidden="true">›</span></a>':"")+'<details class="home-more"><summary class="home-tool">其他功能 <span aria-hidden="true">⌄</span></summary><div class="home-more-links">'+(!operator().manage?'<a href="#residents">長者管理 <span aria-hidden="true">›</span></a>':"")+'<a href="#review">紀錄與覆核 <span aria-hidden="true">›</span></a><a href="#reports">報告與交班 <span aria-hidden="true">›</span></a></div></details></div></section>';
 }
 function stats(){
@@ -147,9 +148,9 @@ function groupRecords(records,kind){
   const list=chronological(records.filter(r=>r.residentId===res.id));
   if(!list.length)return "";
   const eligible=list.filter(kind==="full"?draftReady:reviewReady),pending=list.filter(r=>kind==="full"?draftEligible(r):r.status==="pending"&&M.canReview(state.operator,r.category));
-  const action=eligible.length?btn("勾選本位 "+eligible.length+" 筆",kind==="full"?"fullPickGroup":"reviewPickGroup",'data-id="'+E(res.id)+'"'):"";
-  return '<section class="panel ledger-group"><div class="ledger-head"><div class="ledger-person">'+photo(res)+'<div><h2>'+E(res.name)+'</h2><small>'+E(personMeta(res)+" · "+dateText(list[0].date)+(M.isActive(res)?"":" · 已停用"))+'</small></div></div><div class="ledger-head-tools"><span class="count">'+list.length+' 筆紀錄'+(pending.length?" · "+pending.length+" 筆待處理":"")+'</span>'+action+'</div></div>'+
-  '<div class="ledger-labels" aria-hidden="true"><span></span><span>時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+list.map(r=>ledgerRow(r,kind)).join("")+'</div></section>';
+  const open=expandedLedgers.has(kind+":"+res.id); const action=eligible.length?btn("勾選本位 "+eligible.length+" 筆",kind==="full"?"fullPickGroup":"reviewPickGroup",'data-id="'+E(res.id)+'"'):"";
+  return '<section class="panel ledger-group"><div class="ledger-head"><div class="ledger-person">'+photo(res)+'<div><h2>'+E(res.name)+'</h2><small>'+E(personMeta(res)+" · "+dateText(list[0].date)+(M.isActive(res)?"":" · 已停用"))+'</small></div></div><div class="ledger-head-tools"><span class="count">'+list.length+' 筆紀錄'+(pending.length?" · "+pending.length+" 筆待處理":"")+'</span>'+action+btn(open?"收合 ▴":"展開 ▾","toggleLedger",'data-kind="'+kind+'" data-id="'+E(res.id)+'" aria-expanded="'+open+'"')+'</div></div>'+
+  '<div '+(open?'':'hidden')+'><div class="ledger-labels" aria-hidden="true"><span></span><span>時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+list.map(r=>ledgerRow(r,kind)).join("")+'</div></div></section>';
  }).join("");
 }
 function ledgerHistory(r){return r.history?.length?'<details class="ledger-history"><summary>紀錄歷程（'+r.history.length+'）</summary>'+r.history.map(h=>'<div><b>'+E(h.action)+' · '+E(M.role(h.by)?.name||h.by)+'</b><small>'+E(h.at)+'</small>'+(h.before?'<p>原內容：'+E(M.describe({...r,values:h.before.values,note:h.before.note}))+'｜原時間：'+E(h.before.time)+'</p>':h.note?'<p>'+E(h.note)+'</p>':"")+'</div>').join("")+'</details>':"";}
@@ -256,9 +257,20 @@ function reportLines(){
  const missing=residents.flatMap(r=>M.planStatus(state,r.id,reportDate).filter(p=>p.status==="missing").map(p=>r.name+"｜"+cat[p.category].label));
  return [reportDate+"｜"+(reportResident==="all"?"中心":nameOf(reportResident))+"照護摘要（工作草稿）","已覆核 "+verified.length+" 筆；待處理 "+pending.length+" 筆。","【優先待處理】",...pending.map(r=>r.time+" "+nameOf(r.residentId)+" "+status[r.status]+"｜"+cat[r.category].label+"："+M.describe(r)),...(!pending.length?["無待處理紀錄。"]:[]),"【已覆核紀錄】",...verified.map(r=>r.time+" "+nameOf(r.residentId)+"｜"+cat[r.category].label+"："+M.describe(r)),...(!verified.length?["尚無已覆核紀錄。"]:[]),"【計畫尚未登錄】",...(missing.length?missing:["目前無尚未登錄的計畫類別。"]),"尚未登錄不等於未照護；請由人員確認實際狀況及交班內容。"];
 }
+function todoItems(){
+ return state.records.filter(r=>draftEligible(r)||r.status==="pending"&&M.canReview(state.operator,r.category));
+}
+function todoView(){
+ const items=todoItems(), incoming=state.handoffs.filter(h=>h.to===state.operator&&!h.done), outgoing=state.handoffs.filter(h=>h.from===state.operator);
+ return backHome()+head("我的待辦","直接處理原始紀錄，不必重新閱讀整份日報。")+
+ '<section class="panel entry-panel">'+panelHead("待處理紀錄",items.length+" 筆")+'<div class="entry-body">'+(items.map(r=>recordCard(r,{action:btn("前往處理",draftEligible(r)?"toEdit":"todoReview",'data-id="'+E(r.id)+'"')})).join("")||'<p>目前沒有待處理紀錄。</p>')+'</div></section>'+
+ '<section class="panel entry-panel">'+panelHead("接班事項",incoming.length+" 項")+'<div class="entry-body">'+(incoming.map(h=>'<article class="record-card"><b>'+E(h.text)+'</b><p>交班者：'+E(M.role(h.from)?.name)+' · '+E(h.date)+'</p>'+btn("確認已處理","finishHandoff",'data-id="'+E(h.id)+'"')+'</article>').join("")||'<p>目前沒有接班事項。</p>')+'</div></section>'+
+ (operator().create?'<section class="panel entry-panel">'+panelHead("新增交班事項","請填寫下一位人員需實際接續的工作。")+'<div class="entry-body"><label class="field"><span>接班人員</span><select id="handoffTo">'+M.staff.filter(p=>p.create&&p.id!==state.operator).map(p=>'<option value="'+E(p.id)+'">'+E(p.name)+'</option>').join("")+'</select></label><label class="field"><span>交班事項</span><textarea id="handoffText" rows="3" maxlength="500"></textarea></label>'+btn("確認交班","sendHandoff","","primary")+'</div></section>':"")+
+ '<section class="panel entry-panel">'+panelHead("已交班紀錄")+'<div class="entry-body">'+(outgoing.map(h=>'<p>'+E(h.text)+' · '+E(M.role(h.to)?.name)+' · '+(h.done?"已處理":"待處理")+'</p>').join("")||'<p>尚無交班紀錄。</p>')+'</div></section>';
+}
 function reportsView(){
  const lines=reportLines();
- return head("報告與交班","同一份照護資料，依不同用途整理摘要。")+
+ return head("報告與交班","日報與家屬摘要。交班工作請前往待辦。")+'<div class="home-tools"><a class="home-tool" href="#todos">前往交班待辦 ›</a></div>'+
  '<section class="panel report-controls"><div class="filter-row">'+dateField("reportDate",reportDate)+'<label class="field"><span>選擇長者</span><select id="reportResident"><option value="all" '+(reportResident==="all"?"selected":"")+'>全部長者</option>'+personOptions(reportResident)+'</select></label></div><div class="category-list"><button data-action="reportType" data-key="internal" class="category '+(reportType==="internal"?"selected":"")+'">機構日報／交班摘要</button><button data-action="reportType" data-key="family" class="category '+(reportType==="family"?"selected":"")+'">家屬聯絡簿草稿</button></div></section>'+
  '<section class="panel report-paper">'+panelHead(reportType==="family"?"家屬聯絡簿草稿":"機構照護摘要","規則式整理展示，尚未串接生成式 AI，不會自行補造未記錄的事實。",'<span class="light-tag">待人工核對</span>')+
  '<div class="report-text">'+lines.map(line=>line.startsWith("【")?'<h3>'+E(line)+'</h3>':'<p>'+E(line)+'</p>').join("")+'</div>'+
@@ -268,7 +280,7 @@ function reportsView(){
 function render(){
  view=route(); const active=view;
  const focused=["home","quick","complete","batch","progress","residents"].includes(active);
- const page=active==="home"?homeView():active==="progress"?progressView():["quick","complete","batch"].includes(active)?recordView(active):active==="residents"?residentView():active==="review"?reviewView():reportsView();
+ const page=active==="home"?homeView():active==="progress"?progressView():["quick","complete","batch"].includes(active)?recordView(active):active==="residents"?residentView():active==="review"?reviewView():active==="todos"?todoView():reportsView();
  app.classList.toggle("home-page",active==="home");
  app.classList.toggle("ledger-selected",active==="complete"&&fullRecords().some(r=>fullPicked.has(r.id)&&draftEligible(r))||active==="review"&&reviewRecords().some(r=>reviewPicked.has(r.id)&&reviewReady(r)));
  $(".topbar").classList.toggle("focused-header",focused);
@@ -329,7 +341,7 @@ function saveCurrent(send){
 function openDraft(r){if(!draftEdits.has(r.id))draftEdits.set(r.id,{values:{...r.values},note:r.note||"",time:r.time,date:r.date});draftOpen.add(r.id);}
 function editRecord(id){
  const r=state.records.find(x=>x.id===id);if(!r||!draftEligible(r)){toast("這筆紀錄不可由目前身分補登。",true);return;}
- fullDate=r.date;fullResident=r.residentId;fullPicked.clear();openDraft(r);go("complete");
+ fullDate=r.date;fullResident=r.residentId;fullPicked.clear();expandedLedgers.add("full:"+r.residentId);openDraft(r);go("complete");
  setTimeout(()=>document.getElementById("ledger-"+id)?.scrollIntoView({behavior:"smooth",block:"start"}),0);
 }
 function toggleDraft(id){
@@ -405,6 +417,10 @@ function download(text,name,type="text/plain;charset=utf-8"){const url=URL.creat
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-action]");if(!b||b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,key=b.dataset.key,prefix=b.dataset.prefix;
+ if(a==="toggleLedger"){const k=b.dataset.kind+":"+id;if(expandedLedgers.has(k))expandedLedgers.delete(k);else expandedLedgers.add(k);render();return;}
+ if(a==="todoReview"){const r=state.records.find(x=>x.id===id);if(!r||!M.canReview(state.operator,r.category))return;reviewDate=r.date;reviewResident=r.residentId;reviewFilter="mine";expandedLedgers.add("review:"+r.residentId);go("review");return;}
+ if(a==="sendHandoff"){const to=$("#handoffTo")?.value, message=$("#handoffText")?.value.trim();if(!operator().create||!M.role(to)?.create||to===state.operator||!message)return toast("請選擇接班人員並填寫事項。",true);if(persist({...state,handoffs:[...state.handoffs,{id:M.uid(),from:state.operator,to,text:message,date:today(),done:false}]})){render();toast("已同步至接班人員待辦。");}return;}
+ if(a==="finishHandoff"){if(!confirm("確認此交班事項已實際處理？"))return;if(persist({...state,handoffs:state.handoffs.map(h=>h.id===id&&h.to===state.operator?{...h,done:true,doneAt:new Date().toISOString()}:h)}))render();return;}
  if(a==="mode"){if(b.dataset.mode===view)return;go(b.dataset.mode);return;}
  if(a==="person")return choosePerson(id);
  if(a==="quickChoose"||a==="fullChoose")return changePerson(a==="fullChoose");
