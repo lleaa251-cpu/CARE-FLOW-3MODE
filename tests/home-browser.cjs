@@ -20,9 +20,9 @@ for(const width of [320,360,390,430,768,1280]){
  const shortcutRects=await shortcuts.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,top:r.top,left:r.left,right:r.right}}));
  assert.ok(shortcutRects.every(r=>r.h>=44&&Math.abs(r.top-shortcutRects[0].top)<1&&Math.abs(r.w-shortcutRects[0].w)<1&&r.right<=width+1&&r.left>=0));
  for(const route of ['residents','review','reports']){
-  const link=page.locator('.home-bottom a[href="#'+route+'"]');assert.ok(await link.isVisible());
-  await link.click();await page.waitForURL('**#'+route);
-  await page.locator('.brand').click();await page.waitForURL('**#home');
+  const link=page.locator('.home-bottom a[href="#'+route+'"]');await link.waitFor({state:"visible"});
+  await link.click();await page.waitForURL('**#'+route);await page.locator(".page-heading").waitFor();
+  await page.locator('.brand').click();await page.waitForURL('**#home');await page.locator("#home-work-heading").waitFor();
  }
  if(width===390){
   const snapshot=async()=>page.evaluate(()=>JSON.parse(localStorage.getItem(CareModel.KEY)||JSON.stringify(CareModel.seed())));
