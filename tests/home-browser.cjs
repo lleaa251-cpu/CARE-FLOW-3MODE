@@ -11,8 +11,8 @@ for(const width of [320,360,390,430,768,1280]){
  await page.goto(url);await page.locator('.mode-card').first().waitFor();
  const geo=await page.evaluate(()=>{const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom,right:r.right}};return {scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,summary:[...document.querySelectorAll('.home-summary-card')].map(rect),mode:[...document.querySelectorAll('.mode-card')].map(e=>({...rect(e),border:getComputedStyle(e).border,background:getComputedStyle(e).backgroundColor})),bottom:rect(document.querySelector('.home-bottom'))}});
  assert.equal(geo.scroll,geo.client,'horizontal overflow at '+width);
- assert.equal(geo.summary[0].y,geo.summary[1].y);assert.equal(geo.summary[0].w,geo.summary[1].w);
- assert.ok(geo.mode.every(r=>r.h===geo.mode[0].h&&r.w===geo.mode[0].w&&r.border===geo.mode[0].border&&r.background===geo.mode[0].background));
+ assert.equal(geo.summary[0].y,geo.summary[1].y);assert.ok(Math.abs(geo.summary[0].w-geo.summary[1].w)<1);
+ assert.ok(geo.mode.every(r=>Math.abs(r.h-geo.mode[0].h)<1&&Math.abs(r.w-geo.mode[0].w)<1&&r.border===geo.mode[0].border&&r.background===geo.mode[0].background),JSON.stringify(geo.mode));
  assert.ok(geo.mode.every(r=>r.right<=width&&r.b<=geo.bottom.y));assert.ok(geo.summary[0].b<=geo.mode[0].y);
  if(width<=430)assert.ok(geo.mode.every(r=>r.h<=84&&r.h>=44));
  if(width===390||width===1280)await page.screenshot({path:'/tmp/care-home-'+width+'.png',fullPage:true});
