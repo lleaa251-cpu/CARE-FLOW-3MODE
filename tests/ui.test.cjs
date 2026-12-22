@@ -129,3 +129,32 @@ test('home totals follow role, date, actual review status and handoffs without r
  assert.equal(after.handoffs[0].done,true);
  const disabled={...after,residents:after.residents.map(r=>({...r,active:false}))};data=JSON.stringify(disabled);location.hash='#home';vm.runInNewContext(source,env);check();assert.ok(html().includes('今日無照護計畫'));
 });
+
+test('continuous quick entry, batch rest with exceptions, overview and grouped todos',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../app.js'),'utf8'),nodes=new Map(),listeners={},events={},location={hash:'#quick'};
+ let data=JSON.stringify(M.demoRoster());
+ const node=()=>({innerHTML:'',textContent:'',hidden:false,value:'',addEventListener(k,fn){this[k]=fn;},classList:{toggle(){},add(){},remove(){}},setAttribute(){},removeAttribute(){}});
+ const doc={querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);},querySelectorAll(){return []},getElementById(){return null},addEventListener(k,fn){events[k]=fn;}};
+ vm.runInNewContext(source,{CareModel:M,document:doc,location,localStorage:{getItem:()=>data,setItem:(k,v)=>{data=v;}},window:{addEventListener(k,fn){listeners[k]=fn;},scrollTo(){}},setTimeout:()=>0,clearTimeout:()=>{},confirm:()=>true,console});
+ const html=()=>nodes.get('#app').innerHTML, state=()=>JSON.parse(data), route=r=>{location.hash='#'+r;listeners.hashchange();};
+ const click=async(action,more={})=>events.click({target:{closest:()=>({dataset:{action,...more},disabled:false})}});
+ const input=(dataset,value)=>nodes.get('#app').input({target:{dataset,value}});
+ await click('person',{id:'L01'});await click('category',{key:'vital'});
+ input({prefix:'quick',field:'temperature'},'36.5');input({prefix:'quick',prop:'time'},'08:42');
+ await click('quickNext');
+ assert.equal(state().records.at(-1).residentId,'L01');assert.match(html(),/chosen-person.*李奶奶/);
+ assert.match(html(),/id="quick-temperature"[^>]+value=""/);
+ input({prefix:'quick',field:'temperature'},'36.6');input({prefix:'quick',prop:'time'},'08:43');await click('quickSave');
+ assert.equal(state().records.at(-1).residentId,'L02');
+ route('batch');await click('batchcat',{key:'sleep'});
+ input({prefix:'batch',field:'rest'},'有休息');input({prefix:'batch',field:'duration'},'55');input({prefix:'batch',prop:'time'},'13:00');
+ await click('batchAll');input({prefix:'row:L01',field:'rest'},'中途醒來');input({prefix:'row:L01',field:'duration'},'25');
+ await click('batchPreview');assert.match(html(),/29 位共同資料 · 1 位個別差異/);assert.equal((html().match(/<tr class=/g)||[]).length,30);
+ nodes.get('#app').change({target:{id:'batchConfirmed',dataset:{},checked:true}});await click('batchCommit');
+ const saved=state().records.filter(r=>r.category==='sleep');assert.equal(saved.length,30);assert.equal(saved.find(r=>r.residentId==='L01').values.duration,'25');assert.equal(saved.find(r=>r.residentId==='L02').values.duration,'55');
+ route('complete');assert.match(html(),/ledger-overview/);assert.equal((html().match(/<article id="ledger-/g)||[]).length,45);
+ await click('ledgerMode',{kind:'full',key:'group'});assert.equal((html().match(/class="panel ledger-group"/g)||[]).length,30);
+ nodes.get('#operator').change({target:{value:'A01'}});route('todos');assert.equal((html().match(/class="todo-group"/g)||[]).length,30);
+ route('home');const plans=M.activeResidents(state()).flatMap(r=>M.planStatus(state(),r.id,M.today())),recorded=plans.filter(p=>p.status!=='missing').length;
+ assert.ok(html().includes('id="home-record-rate">'+Math.floor(recorded*100/plans.length)+'<small>%</small>'));
+});

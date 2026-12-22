@@ -26,7 +26,7 @@ for(const width of [320,360,390,430,768,1280]){
  }
  if(width===390){
   const snapshot=async()=>page.evaluate(()=>JSON.parse(localStorage.getItem(CareModel.KEY)||JSON.stringify(CareModel.seed())));
-  const verify=async()=>{const s=await snapshot(),items=s.records.filter(r=>(r.staffId===s.operator&&['draft','returned'].includes(r.status)&&M.role(s.operator).create)||(r.status==='pending'&&M.canReview(s.operator,r.category))).length+s.handoffs.filter(h=>h.to===s.operator&&!h.done).length;const plans=M.activeResidents(s).flatMap(r=>M.planStatus(s,r.id,M.today()));const checked=plans.filter(p=>p.status==='confirmed').length;assert.equal((await page.locator('#home-todo-count').innerText()).trim(),items+' 項');assert.equal((await page.locator('#home-progress-rate').innerText()).trim(),plans.length?Math.floor(checked*100/plans.length)+'%':'—');};
+  const verify=async()=>{const s=await snapshot(),items=s.records.filter(r=>(r.staffId===s.operator&&['draft','returned'].includes(r.status)&&M.role(s.operator).create)||(r.status==='pending'&&M.canReview(s.operator,r.category))).length+s.handoffs.filter(h=>h.to===s.operator&&!h.done).length;const plans=M.activeResidents(s).flatMap(r=>M.planStatus(s,r.id,M.today()));const checked=plans.filter(p=>p.status==='confirmed').length;assert.equal((await page.locator('#home-todo-count').innerText()).trim(),items+' 項');assert.equal((await page.locator('#home-progress-rate').innerText()).trim(),plans.length?Math.floor(checked*100/plans.length)+'%':'—');assert.equal((await page.locator('#home-record-rate').innerText()).trim(),plans.length?Math.floor(plans.filter(p=>p.status!=='missing').length*100/plans.length)+'%':'—');};
   await verify();
   for(const id of ['A01','N01','S01','S02']){await page.locator('#operator').selectOption(id);await verify();}
   await page.locator('#operator').selectOption('S01');
@@ -53,5 +53,59 @@ for(const width of [320,360,390,430,768,1280]){
  console.log(width+'px',JSON.stringify({summary:geo.summary.map(r=>r.h),modes:geo.mode.map(r=>r.h),bottom:geo.bottom.y,overflow:geo.scroll-geo.client}));
  await context.close();
 }
+// Exercise the new workflow against an isolated 30-person fixture on a phone.
+const ctx=await browser.newContext({viewport:{width:320,height:844},isMobile:true,hasTouch:true});
+const p=await ctx.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
+await p.goto(url+'?demoRoster=30#quick');
+await p.locator('#operator').selectOption('S01');
+await p.locator('.roster-list [data-id="L01"]').click();
+await p.locator('[data-action="category"][data-key="vital"]').click();
+await p.locator('#quick-temperature').fill('36.5');
+await p.locator('[data-prefix="quick"][data-prop="time"]').fill('08:42');
+await p.locator('[data-action="quickNext"]').click();
+assert.match(await p.locator('.chosen-person').innerText(),/L02/);
+assert.equal(await p.locator('#quick-temperature').inputValue(),'');
+assert.equal(await p.locator('[data-action="category"][data-key="vital"]').getAttribute('aria-pressed'),'true');
+await p.locator('#quick-temperature').fill('36.6');
+await p.locator('[data-prefix="quick"][data-prop="time"]').fill('08:43');
+await p.locator('[data-action="quickSave"]').click();
+await p.locator('.back-home').click();
+await p.locator('[data-mode="batch"]').click();
+await p.locator('[data-action="batchcat"][data-key="sleep"]').click();
+await p.locator('[data-prefix="batch"][data-key="rest"][data-value="有休息"]').click();
+await p.locator('#batch-duration').fill('55');
+await p.locator('[data-prefix="batch"][data-prop="time"]').fill('13:00');
+await p.locator('[data-prefix="batch"][data-key="quality"][data-value="安穩"]').click();
+await p.locator('[data-action="batchAll"]').click();
+const exception=p.locator('.batch-row').first();await exception.locator('summary').click();
+await exception.locator('select[data-field="rest"]').selectOption('中途醒來');
+await exception.locator('input[data-field="duration"]').fill('25');
+await p.locator('[data-action="batchPreview"]').click();
+assert.equal(await p.locator('.batch-table tbody tr').count(),30);
+assert.equal(await p.locator('.batch-difference').count(),1);
+assert.match(await p.locator('.batch-difference').innerText(),/中途醒來.*25/);
+assert.equal(await p.locator('[data-action="batchCommit"]').isDisabled(),true);
+await p.locator('#batchConfirmed').check();await p.locator('[data-action="batchCommit"]').click();
+await p.locator('.back-home').click();await p.locator('[data-mode="complete"]').click();
+assert.equal(await p.locator('.ledger-overview .ledger-row').count(),45);
+assert.ok(await p.locator('.ledger-overview').innerText().then(t=>t.includes('36.5')&&t.includes('36.6')&&t.includes('中途醒來')));
+await p.locator('[data-action="ledgerMode"][data-key="group"]').click();
+assert.equal(await p.locator('.ledger-group').count(),30);
+await p.locator('[data-action="toggleLedger"]').first().click();
+assert.ok(await p.locator('.ledger-group').first().locator('.ledger-row').first().isVisible());
+await p.locator('.back-home').click();await p.locator('#operator').selectOption('A01');
+await p.locator('[href="#todos"]').click();
+assert.equal(await p.locator('.todo-group').count(),30);
+await p.locator('.todo-group summary').first().click();
+assert.ok(await p.locator('.todo-group[open] .record-card').first().isVisible());
+await p.locator('.back-home').click();await p.locator('.home-shortcut[href="#review"]').click();
+assert.equal(await p.locator('.ledger-overview .ledger-row').count(),45);
+assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0);
+await p.locator('[data-action="reviewPickAll"]').click();
+assert.equal(await p.locator('[data-review-pick]:checked').count(),33);
+await p.locator('[data-action="confirmReviewPicked"]').first().click();
+assert.equal(await p.locator('.ledger-overview .chip.confirmed').count(),36);
+assert.equal(await p.evaluate(()=>localStorage.getItem(CareModel.KEY)),null);
+await ctx.close();
 assert.deepEqual(errors,[]);await browser.close();console.log('Browser checks passed');
 })().catch(e=>{console.error(e);process.exit(1)});

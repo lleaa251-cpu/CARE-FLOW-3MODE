@@ -19,7 +19,7 @@ const categories={
  safety:{label:"異常事件",icon:"!",description:"異常、皮膚與安全",fields:[field("event","事件／觀察項目",["情緒異常","拒食","皮膚紅腫","步態不穩","跌倒／差點跌倒","其他"],true),txt("action","已採取處理／通報情形",true,"實際處理，不填推測")],clinical:true},
  vital:{label:"生命徵象",icon:"測",description:"血壓、脈搏、體溫、血氧",fields:[num("systolic","收縮壓（mmHg）",0,400),num("diastolic","舒張壓（mmHg）",0,400),num("pulse","脈搏（次／分）",0,300),num("temperature","體溫（°C）",20,50),num("oxygen","血氧（%）",0,100),num("glucose","血糖（mg/dL）",0,2000)],clinical:true},
  medication:{label:"用藥觀察",icon:"藥",description:"實際配合及回報",fields:[field("status","配合情況",["已配合","拒服","漏服","待護理確認"],true),txt("name","藥名（依已知資料）"),txt("reaction","觀察／反應")],clinical:true},
- sleep:{label:"休息",icon:"眠",description:"午休與精神狀況",fields:[field("rest","休息情形",["有休息","未休息","中途醒來"],true),num("duration","休息時間（分鐘）",0,1440),field("quality","觀察",["安穩","不安","未觀察"])],clinical:false},
+ sleep:{label:"休息",icon:"眠",description:"午休與精神狀況",fields:[field("rest","休息情形",["有休息","未休息","中途醒來"],true),num("duration","休息時間（分鐘）",0,1440),field("quality","觀察",["安穩","不安","未觀察"])],clinical:false,batch:true},
  attendance:{label:"出席接送",icon:"到",description:"入托簽到／離托簽退",fields:[field("event","實際接送",["入托簽到","離托簽退"],true),field("transport","方式",["交通車","家屬接送","其他"])],clinical:false,batch:true}
 };
 const defaultPlans=["attendance","vital","water","toilet","meal","activity","sleep"];

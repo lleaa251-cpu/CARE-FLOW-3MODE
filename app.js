@@ -6,7 +6,7 @@ const cat=M.categories, entries=Object.entries(cat), dateText=d=>d?.replaceAll("
 let state, raw=null, storageOK=true, warning="", view="home", toastTimer, selected=null, category="toilet", workDate=today(), progressDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId=null, batchCategory="activity", batchRows=Object.create(null), lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
 let capture={values:{},note:"",date:today(),time:M.clock()}, fullNew={values:{},note:"",date:today(),time:M.clock()};
 let fullDate=today(),fullResident="all",fullPerson=null,fullCategory="toilet",fullNewVisible=false,reviewResident="all";
-const expandedLedgers=new Set();
+const expandedLedgers=new Set(),ledgerMode={full:"overview",review:"overview"};
 const draftEdits=new Map(),draftOpen=new Set(),fullPicked=new Set(),reviewPicked=new Set();
 const stressDemo=typeof location.search==="string"&&new URLSearchParams(location.search).get("demoRoster")==="30";
 try{if(stressDemo)state=M.demoRoster();else{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(M.withDemoAvatars(M.validateState(JSON.parse(raw)))):M.seed();}}
@@ -79,20 +79,21 @@ function dateField(id,value,label="照護日期"){return '<label class="field"><
 function modes(){return '<div class="mode-grid" aria-label="三種紀錄模式">'+modeInfo.map(([key,symbol,title,content])=>'<button type="button" data-action="mode" data-mode="'+key+'" class="mode-card">'+icon(symbol)+'<strong>'+E(title)+'</strong><p>'+E(content)+'</p><span class="mode-arrow" aria-hidden="true">›</span></button>').join("")+'</div>';}
 function planProgress(date){
  const plans=activeList().flatMap(r=>M.planStatus(state,r.id,date)),checked=plans.filter(p=>p.status==="confirmed").length,total=plans.length;
- return {checked,total,percent:total?Math.floor(checked*100/total):null};
+ const recorded=plans.filter(p=>p.status!=="missing").length;
+ return {checked,recorded,total,percent:total?Math.floor(checked*100/total):null,recordPercent:total?Math.floor(recorded*100/total):null};
 }
 function incomingHandoffs(){return state.handoffs.filter(h=>h.to===state.operator&&!h.done);}
 function homeView(){
- const count=todoItems().length+incomingHandoffs().length,{checked,total,percent}=planProgress(today());
+ const count=todoItems().length+incomingHandoffs().length,{checked,recorded,total,percent,recordPercent}=planProgress(today());
  return '<section class="home-portal"><section class="home-section" aria-labelledby="home-work-heading"><h1 id="home-work-heading">今日工作</h1><div class="home-summary-grid">'+
  '<a class="home-summary-card" href="#todos"><span class="home-summary-label">我的待辦 <span aria-hidden="true">›</span></span><strong id="home-todo-count">'+count+'<small> 項</small></strong><span class="home-summary-caption">待處理紀錄與交班</span></a>'+
- '<a class="home-summary-card" href="#progress"><span class="home-summary-label">今日進度 <span aria-hidden="true">›</span></span><strong id="home-progress-rate">'+(percent===null?"—":percent+'<small>%</small>')+'</strong><span class="home-summary-caption">'+(total?checked+'/'+total+' 項已覆核':"今日無照護計畫")+'</span></a></div></section>'+
+ '<a class="home-summary-card" href="#progress"><span class="home-summary-label">今日進度 <span aria-hidden="true">›</span></span><div class="home-rate"><span>已登錄 <small>含草稿</small></span><strong id="home-record-rate">'+(recordPercent===null?"—":recordPercent+'<small>%</small>')+'</strong></div><div class="home-rate"><span>已覆核</span><strong id="home-progress-rate">'+(percent===null?"—":percent+'<small>%</small>')+'</strong></div><span class="home-summary-caption">'+(total?recorded+'/'+total+' 登錄 · '+checked+'/'+total+' 覆核':"今日無照護計畫")+'</span></a></div></section>'+
  '<section class="home-section" aria-labelledby="home-record-heading"><h2 id="home-record-heading">照護紀錄</h2>'+modes()+'</section>'+
  '<section class="home-section home-bottom" aria-labelledby="home-other-heading"><h2 id="home-other-heading">其他功能</h2><div class="home-shortcuts"><a class="home-shortcut" href="#residents">'+icon("users")+'<span>長者管理</span></a><a class="home-shortcut" href="#review">'+icon("review")+'<span>紀錄與覆核</span></a><a class="home-shortcut" href="#reports">'+icon("report")+'<span>報告與交班</span></a></div></section></section>';
 }
 function stats(){
- const records=dayRecords(progressDate),{checked,total}=planProgress(progressDate);
- return '<div class="metrics"><div><strong>'+activeList().length+'</strong><span>在案長者</span></div><div><strong>'+records.filter(r=>r.status==="draft"||r.status==="returned").length+'</strong><span>待補登草稿</span></div><div><strong>'+records.filter(r=>r.status==="pending").length+'</strong><span>待人工覆核</span></div><div><strong>'+checked+'/'+total+'</strong><span>計畫項目已覆核</span></div></div>';
+ const records=dayRecords(progressDate),{checked,recorded,total}=planProgress(progressDate);
+ return '<div class="metrics"><div><strong>'+activeList().length+'</strong><span>在案長者</span></div><div><strong>'+records.filter(r=>r.status==="draft"||r.status==="returned").length+'</strong><span>待補登草稿</span></div><div><strong>'+records.filter(r=>r.status==="pending").length+'</strong><span>待人工覆核</span></div><div><strong>'+recorded+'/'+total+'</strong><span>計畫已登錄（含草稿）</span></div><div><strong>'+checked+'/'+total+'</strong><span>計畫項目已覆核</span></div></div>';
 }
 function categories(active,disabled=false,batch=false){return '<div class="category-list" aria-label="紀錄類別">'+entries.filter(([,m])=>!batch||m.batch).map(([k,m])=>'<button type="button" data-action="'+(batch?"batchcat":"category")+'" data-key="'+E(k)+'" class="category '+(active===k?"selected":"")+'" aria-pressed="'+(active===k)+'" '+(disabled?"disabled":"")+'>'+E(m.label)+'</button>').join("")+'</div>';}
 function fieldHTML(meta,values,prefix,{compact=false}={}){
@@ -110,20 +111,24 @@ function timeFields(d,t,prefix,lockDate=false){return '<div class="field-grid tw
 function noteField(value,prefix,placeholder="輸入需要補充的資訊"){return '<label class="field"><span>補充備註（選填）</span><textarea data-prefix="'+prefix+'" data-prop="note" rows="2" maxlength="500" placeholder="'+E(placeholder)+'">'+E(value)+'</textarea></label>';}
 function contextNotice(r){return r.notice?'<div class="notice"><b>照護注意事項</b> · '+E(r.notice)+'</div>':"";}
 function newCapture(){return {values:{},note:"",date:workDate,time:workDate===today()?M.clock():""};}
+function nextQuickPerson(id=selected){
+ const list=M.residentSearch(state,{scope:roster.quick.scope,group:roster.quick.group});
+ const i=list.findIndex(r=>r.id===id);return i>=0?list[i+1]||null:null;
+}
 function quickForm(){
  if(!operator().create)return '<section class="panel empty">目前示範身分沒有新增照護紀錄權限。請切換至照服員或護理人員。</section>';
- const r=currentResident();
+ const r=currentResident(),next=nextQuickPerson();
  if(!M.isActive(r))return '<section class="panel entry-panel">'+panelHead("選擇長者")+'<div class="entry-body">'+rosterUI("quick")+'</div></section>';
  return '<section class="panel entry-panel">'+panelHead("快速照護紀錄","")+
  '<div class="entry-body">'+chosenPerson(r,"quickChoose")+contextNotice(r)+
  '<div class="field"><span>紀錄類別</span>'+categories(category)+'</div>'+
  '<div class="entry-fields" id="quickFields">'+fieldHTML(cat[category],capture.values,"quick")+'</div>'+timeFields(capture.date,capture.time,"quick")+noteField(capture.note,"quick")+
  (category==="safety"||category==="medication"?'<p class="notice warning">請記錄實際觀察。需即時通報的情形，仍依機構流程處理；系統不會做醫療判斷。</p>':"")+
- '<div class="button-row">'+btn("暫存並返回長者清單","quickSave","","primary")+'</div></div></section>';
+ '<div class="button-row">'+btn("暫存並返回長者清單","quickSave","",next?"secondary":"primary")+(next?btn("暫存並記錄下一位","quickNext","","primary"):"")+'</div>'+(next?'<small class="helper">下一位：'+E(next.name+'（'+next.id+'）')+'，依目前照護對象的編號順序。</small>':"")+'</div></section>';
 }
 function progressPersonRow(r){
- const plan=M.planStatus(state,r.id,progressDate),done=plan.filter(p=>p.status==="confirmed").length;
- return '<article class="progress-row"><div class="progress-person">'+photo(r)+'<div><b>'+E(r.name)+'</b><small>'+E(personMeta(r))+'</small></div><strong>'+done+'/'+plan.length+'</strong></div><div class="plan-chips">'+plan.map(p=>'<span class="chip '+p.status+'">'+E(cat[p.category].label)+' · '+E(status[p.status])+'</span>').join("")+'</div></article>';
+ const plan=M.planStatus(state,r.id,progressDate),done=plan.filter(p=>p.status==="confirmed").length,recorded=plan.filter(p=>p.status!=="missing").length;
+ return '<article class="progress-row"><div class="progress-person">'+photo(r)+'<div><b>'+E(r.name)+'</b><small>'+E(personMeta(r))+'</small></div><div class="person-rates"><span>登錄 '+recorded+'/'+plan.length+'</span><strong>覆核 '+done+'/'+plan.length+'</strong></div></div><div class="plan-chips">'+plan.map(p=>'<span class="chip '+p.status+'">'+E(cat[p.category].label)+' · '+E(status[p.status])+'</span>').join("")+'</div></article>';
 }
 function progress(){return '<section class="panel progress-panel">'+panelHead(progressDate===today()?"今日長者紀錄進度":"長者紀錄進度","依在案長者目前的個別照護計畫比對。")+'<div class="entry-body">'+rosterUI("progress")+'</div></section>';}
 const workDateControl=()=>'<div class="date-control">'+dateField("workDate",workDate,"工作日期")+'</div>';
@@ -164,8 +169,14 @@ function groupRecords(records,kind){
   '<div '+(open?'':'hidden')+'><div class="ledger-labels" aria-hidden="true"><span></span><span>時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+list.map(r=>ledgerRow(r,kind)).join("")+'</div></div></section>';
  }).join("");
 }
+function ledgerRecordsUI(records,kind){
+ if(!records.length)return "";
+ const mode=ledgerMode[kind],rows=M.residentSearch(state,{includeInactive:true}).flatMap(res=>chronological(records.filter(r=>r.residentId===res.id)));
+ return '<div class="ledger-mode" aria-label="紀錄顯示方式">'+[["overview","總覽"],["group","依長者收合"]].map(([k,label])=>'<button type="button" data-action="ledgerMode" data-kind="'+kind+'" data-key="'+k+'" aria-pressed="'+(mode===k)+'" class="button '+(mode===k?"primary":"secondary")+'">'+label+'</button>').join("")+'</div>'+
+ (mode==="group"?groupRecords(records,kind):'<section class="panel ledger-overview"><div class="ledger-labels" aria-hidden="true"><span></span><span>長者／時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+rows.map(r=>ledgerRow(r,kind,true)).join("")+'</div></section>');
+}
 function ledgerHistory(r){return r.history?.length?'<details class="ledger-history"><summary>紀錄歷程（'+r.history.length+'）</summary>'+r.history.map(h=>'<div><b>'+E(h.action)+' · '+E(M.role(h.by)?.name||h.by)+'</b><small>'+E(h.at)+'</small>'+(h.before?'<p>原內容：'+E(M.describe({...r,values:h.before.values,note:h.before.note}))+'｜原時間：'+E(h.before.time)+'</p>':h.note?'<p>'+E(h.note)+'</p>':"")+'</div>').join("")+'</details>':"";}
-function ledgerRow(r,kind){
+function ledgerRow(r,kind,showPerson=false){
  const draft=kind==="full"&&draftEligible(r),review=kind==="review"&&r.status==="pending"&&M.canReview(state.operator,r.category);
  const shown=draft?draftInput(r):r,issue=draft?M.validateRecord(shown,state,{complete:true}):[],individual=M.requiresIndividualReview(shown),validReview=review&&M.validateRecord(r,state).length===0;
  const canPick=draft||reviewReady(r)&&kind==="review",chosen=kind==="full"?fullPicked.has(r.id):reviewPicked.has(r.id),open=draft&&draftOpen.has(r.id);
@@ -177,7 +188,7 @@ function ledgerRow(r,kind){
  const extras=(draftDirty(r)?'<span class="ledger-mark edited">未儲存修改</span>':"")+(draft&&issue.length?'<div class="ledger-issue">'+E(issue.join("；"))+'</div>':"")+(individual?'<span class="ledger-mark individual">個別核對</span>':"")+(review&&!validReview?'<span class="ledger-mark individual">資料需補正</span>':"");
  const editor=open?'<div class="ledger-editor"><h3>補充 '+E(cat[r.category].label)+'</h3><div class="entry-fields">'+fieldHTML(cat[r.category],shown.values,"draft:"+r.id)+'</div>'+timeFields(shown.date,shown.time,"draft:"+r.id,true)+noteField(shown.note,"draft:"+r.id)+'<small class="helper">可連續修改多筆；收合後繼續核對，再儲存全部修改或批次送審。</small></div>':"";
  return '<article id="ledger-'+E(r.id)+'" class="ledger-row '+(chosen?"picked ":"")+(individual?"needs-individual":"")+'">'+pick+
- '<div class="ledger-time"><strong>'+E(shown.time)+'</strong><span>'+E(cat[r.category].label)+'</span></div>'+
+ '<div class="ledger-time">'+(showPerson?'<b class="ledger-resident">'+E(nameOf(r.residentId))+' <small>'+E(r.residentId)+'</small></b>':"")+'<strong>'+E(shown.time)+'</strong><span>'+E(cat[r.category].label)+'</span></div>'+
  '<div class="ledger-content"><p>'+E(M.describe(shown))+'</p>'+extras+(r.reviewNote?'<p class="ledger-issue">覆核備註：'+E(r.reviewNote)+'</p>':"")+
  '<small>紀錄者：'+E(M.role(r.staffId)?.name||"未記錄")+(r.reviewer?' · 覆核者：'+E(M.role(r.reviewer)?.name||""):"")+'</small>'+ledgerHistory(r)+'</div>'+
  '<div class="ledger-status">'+statusChip(r.status)+(r.status==="pending"?'<small>'+E(cat[r.category].clinical?"護理覆核":"行政覆核")+'</small>':"")+(actions?'<div class="ledger-actions">'+actions+'</div>':"")+'</div>'+editor+'</article>';
@@ -196,7 +207,7 @@ function completeForm(){
  '<div class="ledger-tools-body"><div class="filter-row">'+personFilter("fullResident",fullResident)+'</div>'+
  (elsewhere.length?'<div class="notice">其他日期另有 '+elsewhere.length+' 筆待補登。 '+btn("查看 "+dateText(elsewhere[0].date),"fullOtherDate",'data-id="'+E(elsewhere[0].date)+'"')+'</div>':"")+
  '<div class="ledger-bulk"><div class="ledger-select"><strong>已勾選 '+picked.length+' 筆</strong>'+btn("勾選全部欄位完整","fullPickAll",ready.length?"":"disabled")+btn("取消勾選","fullClear",picked.length?"":"disabled")+'</div><div class="ledger-submit">'+btn("儲存全部修改","saveFullChanges") + btn("送出已勾選（"+picked.length+"）","sendFullPicked",picked.length?"":"disabled","primary")+'</div></div><small class="helper">同一日期依長者完整呈現；只送出勾選的本人草稿或退回紀錄，缺漏會保留待補登。</small></div></section>'+
- (fullNewVisible?fullNewForm():"")+(groupRecords(records,"full")||'<section class="panel empty">這天沒有符合條件的紀錄，可新增完整紀錄。</section>')+ledgerSticky("full",picked.length);
+ (fullNewVisible?fullNewForm():"")+(ledgerRecordsUI(records,"full")||'<section class="panel empty">這天沒有符合條件的紀錄，可新增完整紀錄。</section>')+ledgerSticky("full",picked.length);
 }
 const batchBase=()=>({category:batchCategory,date:batchDate,time:batchTime,values:batchCommon});
 function batchSelection(){return activeList().filter(r=>batchRows[r.id]?.selected);}
@@ -207,6 +218,16 @@ function batchPersonRow(r){
  (active?'<details class="exceptions" '+(row.open?"open":"")+'><summary>個別差異／備註</summary><p class="helper">留空使用共同資料；只有實際不同的欄位才修改。</p><label class="field"><span>不同時間（選填）</span><input type="time" data-prefix="row:'+E(r.id)+'" data-prop="time" value="'+E(row.time||"")+'"></label>'+meta.fields.map(f=>'<label class="field"><span>'+E(f.label)+'（個別）</span>'+(f.type==="choice"?'<select data-prefix="row:'+E(r.id)+'" data-field="'+f.key+'"><option value="">沿用共同資料</option>'+f.options.map(o=>'<option value="'+E(o)+'" '+(row.values?.[f.key]===o?"selected":"")+'>'+E(o)+'</option>').join("")+'</select>':'<input data-prefix="row:'+E(r.id)+'" data-field="'+f.key+'" type="'+(f.type==="number"?"number":"text")+'" value="'+E(row.values?.[f.key]||"")+'" placeholder="沿用共同資料">')+'</label>').join("")+noteField(row.note||"","row:"+r.id,"需要補充的個別情形")+'</details>':"")+'</article>';
 
 }
+function batchPreviewRows(){
+ const {rows,common}=lastBatch;
+ const isException=row=>!!row.time||M.known(row.note)||Object.keys(row.values).some(k=>M.known(row.values[k])&&String(row.values[k])!==String(common.values[k]??""));
+ const exceptions=rows.filter(isException).length;
+ return '<p class="helper">'+(rows.length-exceptions)+' 位共同資料 · '+exceptions+' 位個別差異</p><div class="batch-table-wrap"><table class="batch-table"><thead><tr><th scope="col">長者</th><th scope="col">時間／照護內容</th></tr></thead><tbody>'+rows.map(row=>{
+  const r={...row,date:common.date,time:row.time||common.time,category:common.category,values:{...common.values,...row.values}};
+  const different=isException(row);
+  return '<tr class="'+(different?"batch-difference":"")+'"><th scope="row">'+E(nameOf(row.residentId))+'<small>'+E(row.residentId)+'</small></th><td><div class="batch-preview-time">'+E(r.time)+(different?' <span class="ledger-mark individual">個別差異</span>':"")+'</div>'+E(M.describe(r))+'</td></tr>';
+ }).join("")+'</tbody></table></div>';
+}
 function batchForm(){
  if(!operator().create)return '<section class="panel empty">僅照服員或護理人員可使用批量登錄。</section>';
  const meta=cat[batchCategory],list=batchSelection();
@@ -216,7 +237,7 @@ function batchForm(){
  (list.length?'<div class="batch-summary"><b>已勾選 '+list.length+' 位（包含其他分頁）</b><details><summary>查看所有已勾選長者</summary><p>'+E(list.map(r=>r.name+"（"+r.id+"）").join("、"))+'</p></details></div>':"")+
  '<div class="notice">未勾選者不會建立紀錄；共同數值必須是已逐人確認的實際觀察，不可推測。</div>'+
  '<div class="button-row">'+btn("預覽待送紀錄","batchPreview","","primary")+'</div>'+
- (lastBatch?'<section class="batch-preview"><h3>核對 '+lastBatch.rows.length+' 筆個別紀錄</h3>'+lastBatch.rows.map(row=>recordCard({...row,id:"preview",date:batchDate,time:row.time||batchTime,category:batchCategory,staffId:state.operator,status:"pending",values:{...batchCommon,...row.values}})).join("")+'<label class="confirm-check"><input type="checkbox" id="batchConfirmed" '+(batchConfirmed?"checked":"")+'><span>已逐位核對長者、實際時間及照護情形。</span></label><div class="button-row">'+btn("保存為草稿","batchDraft",(batchConfirmed?"":"disabled"))+btn("確認並送覆核","batchCommit",(batchConfirmed?"":"disabled"),"primary")+'</div></section>':"")+
+ (lastBatch?'<section class="batch-preview"><h3>核對 '+lastBatch.rows.length+' 筆個別紀錄</h3>'+batchPreviewRows()+'<label class="confirm-check"><input type="checkbox" id="batchConfirmed" '+(batchConfirmed?"checked":"")+'><span>已逐位核對長者、實際時間及照護情形。</span></label><div class="button-row">'+btn("保存為草稿","batchDraft",(batchConfirmed?"":"disabled"))+btn("確認並送覆核","batchCommit",(batchConfirmed?"":"disabled"),"primary")+'</div></section>':"")+
  '</div></section>';
 }
 function makeProfile(r=null){
@@ -254,7 +275,7 @@ function reviewView(){
  '<label class="field"><span>紀錄狀態</span><select id="reviewFilter">'+[["all","全部紀錄"],["mine","待我覆核"],["individual","個別核對項目"],["draft","草稿"],["pending","待覆核"],["returned","退回補正"],["confirmed","已覆核"]].map(([v,l])=>'<option value="'+v+'" '+(v===reviewFilter?"selected":"")+'>'+l+'</option>').join("")+'</select></label></div>'+
  '<div class="notice">目前：'+E(operator().role)+'。'+(operator().reviewClinical?"僅能覆核生命徵象、用藥和異常事件。":operator().reviewGeneral?"僅能覆核日常照護紀錄。":"可查看紀錄，沒有覆核權限。")+(individual.length?" 有 "+individual.length+" 筆需個別核對。":"")+'</div>'+
  (canAny?'<div class="ledger-bulk"><div class="ledger-select"><strong>已勾選 '+picked.length+' 筆</strong>'+btn("勾選全部可批次","reviewPickAll",ready.length?"":"disabled")+btn("取消勾選","reviewClear",picked.length?"":"disabled")+'</div><div class="ledger-submit">'+btn("確認已勾選（"+picked.length+"）","confirmReviewPicked",picked.length?"":"disabled","primary")+'</div></div><small class="helper">請先閱讀紀錄再勾選，並確認每筆內容。明確的異常或缺漏不納入批次覆核；系統不判斷量測值是否正常。</small>':"")+'</div></section>'+
- (groupRecords(records,"review")||'<section class="panel empty">這個日期沒有符合條件的紀錄。</section>')+ledgerSticky("review",picked.length);
+ (ledgerRecordsUI(records,"review")||'<section class="panel empty">這個日期沒有符合條件的紀錄。</section>')+ledgerSticky("review",picked.length);
 }
 function reportLines(){
  const records=sorted(state.records.filter(r=>r.date===reportDate&&(reportResident==="all"||r.residentId===reportResident))).reverse();
@@ -271,11 +292,16 @@ function reportLines(){
 function todoItems(){
  return state.records.filter(r=>draftEligible(r)||r.status==="pending"&&M.canReview(state.operator,r.category));
 }
+function todoGroups(items){
+ const groups=M.residentSearch(state,{includeInactive:true}).map(res=>({res,items:items.filter(r=>r.residentId===res.id)})).filter(g=>g.items.length);
+ groups.sort((a,b)=>Number(b.items.some(M.requiresIndividualReview))-Number(a.items.some(M.requiresIndividualReview)));
+ return groups.length?'<div class="todo-groups">'+groups.map(g=>'<details class="todo-group"><summary>'+photo(g.res)+'<span class="roster-identity"><b>'+E(g.res.name)+'</b><small>'+E(personMeta(g.res))+' · '+g.items.length+' 筆</small></span>'+(g.items.some(M.requiresIndividualReview)?'<span class="ledger-mark individual">個別核對</span>':"")+'</summary><div class="todo-group-body">'+sorted(g.items).map(r=>recordCard(r,{action:btn("前往處理",draftEligible(r)?"toEdit":"todoReview",'data-id="'+E(r.id)+'"')})).join("")+'</div></details>').join("")+'</div>':'<p>目前沒有待處理紀錄。</p>';
+}
 function todoView(){
  const items=todoItems(), incoming=incomingHandoffs(), outgoing=state.handoffs.filter(h=>h.from===state.operator);
  return backHome()+head("我的待辦","直接處理原始紀錄，不必重新閱讀整份日報。")+
- '<section class="panel entry-panel">'+panelHead("待處理紀錄",items.length+" 筆")+'<div class="entry-body">'+(items.map(r=>recordCard(r,{action:btn("前往處理",draftEligible(r)?"toEdit":"todoReview",'data-id="'+E(r.id)+'"')})).join("")||'<p>目前沒有待處理紀錄。</p>')+'</div></section>'+
  '<section class="panel entry-panel">'+panelHead("接班事項",incoming.length+" 項")+'<div class="entry-body">'+(incoming.map(h=>'<article class="record-card"><b>'+E(h.text)+'</b><p>交班者：'+E(M.role(h.from)?.name)+' · '+E(h.date)+'</p>'+btn("確認已處理","finishHandoff",'data-id="'+E(h.id)+'"')+'</article>').join("")||'<p>目前沒有接班事項。</p>')+'</div></section>'+
+ '<section class="panel entry-panel">'+panelHead("待處理紀錄",new Set(items.map(r=>r.residentId)).size+" 位 · "+items.length+" 筆")+'<div class="entry-body">'+todoGroups(items)+'</div></section>'+
  (operator().create?'<section class="panel entry-panel">'+panelHead("新增交班事項","請填寫下一位人員需實際接續的工作。")+'<div class="entry-body"><label class="field"><span>接班人員</span><select id="handoffTo">'+M.staff.filter(p=>p.create&&p.id!==state.operator).map(p=>'<option value="'+E(p.id)+'">'+E(p.name)+'</option>').join("")+'</select></label><label class="field"><span>交班事項</span><textarea id="handoffText" rows="3" maxlength="500"></textarea></label>'+btn("確認交班","sendHandoff","","primary")+'</div></section>':"")+
  '<section class="panel entry-panel">'+panelHead("已交班紀錄")+'<div class="entry-body">'+(outgoing.map(h=>'<p>'+E(h.text)+' · '+E(M.role(h.to)?.name)+' · '+(h.done?"已處理":"待處理")+'</p>').join("")||'<p>尚無交班紀錄。</p>')+'</div></section>';
 }
@@ -340,13 +366,13 @@ function chooseCategory(key){
  const reset={values:{},note:"",date:form.date,time:form.time};
  if(isFull){fullCategory=key;fullNew=reset;}else{category=key;capture=reset;}render();
 }
-function saveCurrent(send){
+function saveCurrent(send,advance=false){
  const isFull=view==="complete",form=isFull?fullNew:capture,base={...form,residentId:isFull?fullPerson:selected,category:isFull?fullCategory:category};
  try{
   const updated=M.saveRecord(state,base,state.operator,{send});
   if(!persist(updated))return;
-  const savedName=nameOf(base.residentId);
-  if(isFull){fullDate=base.date;fullResident="all";fullPicked.clear();fullNew=fullNewCapture();fullNewVisible=false;fullPerson=null;}else{capture=newCapture();selected=null;roster.quick.page=0;roster.quick.query="";}
+  const savedName=nameOf(base.residentId),next=!isFull&&advance?nextQuickPerson():null;
+  if(isFull){fullDate=base.date;fullResident="all";fullPicked.clear();fullNew=fullNewCapture();fullNewVisible=false;fullPerson=null;}else{capture=newCapture();selected=next?.id||null;if(next){capture.date=base.date;capture.time=base.date===today()?M.clock():"";}roster.quick.page=0;roster.quick.query="";}
   render();if(!isFull)window.scrollTo({top:0,behavior:"instant"});toast(send?"已送出待人工覆核。":"已暫存 "+savedName+" 的紀錄。");
  }catch(e){toast(e.message,true);}
 }
@@ -429,6 +455,7 @@ function download(text,name,type="text/plain;charset=utf-8"){const url=URL.creat
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-action]");if(!b||b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,key=b.dataset.key,prefix=b.dataset.prefix;
+ if(a==="ledgerMode"&&ledgerMode[b.dataset.kind]&&["overview","group"].includes(key)){ledgerMode[b.dataset.kind]=key;render();return;}
  if(a==="toggleLedger"){const k=b.dataset.kind+":"+id;if(expandedLedgers.has(k))expandedLedgers.delete(k);else expandedLedgers.add(k);render();return;}
  if(a==="todoReview"){const r=state.records.find(x=>x.id===id);if(!r||!M.canReview(state.operator,r.category))return;reviewDate=r.date;reviewResident=r.residentId;reviewFilter="mine";expandedLedgers.add("review:"+r.residentId);go("review");return;}
  if(a==="sendHandoff"){const to=$("#handoffTo")?.value, message=$("#handoffText")?.value.trim();if(!operator().create||!M.role(to)?.create||to===state.operator||!message)return toast("請選擇接班人員並填寫事項。",true);if(persist({...state,handoffs:[...state.handoffs,{id:M.uid(),from:state.operator,to,text:message,date:today(),done:false}]})){render();toast("已同步至接班人員待辦。");}return;}
@@ -445,7 +472,7 @@ document.addEventListener("click",async e=>{
   refreshChoices(b);const input=document.getElementById(prefix+"-"+key);if(input)input.value=f.values[key]||"";
   if(prefix==="batch"||prefix.startsWith("row:"))invalidateBatch();return;
  }
- if(a==="quickSave")return saveCurrent(false);
+ if(a==="quickSave"||a==="quickNext")return saveCurrent(false,a==="quickNext");
  if(a==="fullSave"||a==="fullSend")return saveCurrent(a==="fullSend");
  if(a==="edit"||a==="toEdit")return editRecord(id);
  if(a==="newFull"){if(!fullNewVisible){if(!Object.values(fullNew.values).some(M.known)&&!M.known(fullNew.note))fullNew=fullNewCapture();fullNewVisible=true;render();setTimeout(()=>$("#directFull")?.scrollIntoView({behavior:"smooth",block:"start"}),0);}return;}
