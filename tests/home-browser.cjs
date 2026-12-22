@@ -16,7 +16,14 @@ for(const width of [320,360,390,430,768,1280]){
  assert.ok(geo.mode.every(r=>r.right<=width&&r.b<=geo.bottom.y));assert.ok(geo.summary[0].b<=geo.mode[0].y);
  if(width<=430)assert.ok(geo.mode.every(r=>r.h<=84&&r.h>=44));
  if(width===390||width===1280)await page.screenshot({path:'/tmp/care-home-'+width+'.png',fullPage:true});
- await page.locator('.home-bottom summary').click();for(const route of ['residents','review','reports'])assert.ok(await page.locator('.home-bottom a[href="#'+route+'"]').isVisible());
+ const shortcuts=page.locator('.home-bottom .home-shortcut');assert.equal(await shortcuts.count(),3);
+ const shortcutRects=await shortcuts.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,top:r.top,left:r.left,right:r.right}}));
+ assert.ok(shortcutRects.every(r=>r.h>=44&&Math.abs(r.top-shortcutRects[0].top)<1&&Math.abs(r.w-shortcutRects[0].w)<1&&r.right<=width+1&&r.left>=0));
+ for(const route of ['residents','review','reports']){
+  const link=page.locator('.home-bottom a[href="#'+route+'"]');assert.ok(await link.isVisible());
+  await link.click();await page.waitForURL('**#'+route);
+  await page.locator('.brand').click();await page.waitForURL('**#home');
+ }
  if(width===390){
   const snapshot=async()=>page.evaluate(()=>JSON.parse(localStorage.getItem(CareModel.KEY)||JSON.stringify(CareModel.seed())));
   const verify=async()=>{const s=await snapshot(),items=s.records.filter(r=>(r.staffId===s.operator&&['draft','returned'].includes(r.status)&&M.role(s.operator).create)||(r.status==='pending'&&M.canReview(s.operator,r.category))).length+s.handoffs.filter(h=>h.to===s.operator&&!h.done).length;const plans=M.activeResidents(s).flatMap(r=>M.planStatus(s,r.id,M.today()));const checked=plans.filter(p=>p.status==='confirmed').length;assert.equal((await page.locator('#home-todo-count').innerText()).trim(),items+' 項');assert.equal((await page.locator('#home-progress-rate').innerText()).trim(),plans.length?Math.floor(checked*100/plans.length)+'%':'—');};

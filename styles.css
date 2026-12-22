@@ -174,17 +174,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .home-page .mode-card>.mode-arrow{position:absolute;right:14px;top:14px;font-size:24px;color:var(--muted);font-weight:400;line-height:1}
 .home-tools{display:flex;align-items:flex-start;justify-content:center;gap:10px;flex-wrap:wrap;max-width:540px;margin:0 auto}
 .home-tool{display:flex;min-height:48px;align-items:center;justify-content:center;gap:12px;padding:10px 18px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--teal-dark);font-weight:650;font-size:14px;text-align:center;cursor:pointer}
-.home-tool:hover,.home-more-links a:hover{background:var(--mint)}
-.home-tool span,.home-more-links span{font-size:20px;line-height:1;color:var(--teal)}
-.home-more{flex:0 1 150px;min-width:0}
+.home-tool:hover{background:var(--mint)}
+.home-tool span{font-size:20px;line-height:1;color:var(--teal)}
 .home-bottom{width:100%;min-width:0}
-.home-bottom .home-tool{width:100%;justify-content:space-between;padding:10px 14px}
-.home-bottom .home-more-links a{font-size:14px;padding:8px 10px}
-.home-more summary{list-style:none}
-.home-more summary::-webkit-details-marker{display:none}
-.home-more[open] summary span{transform:rotate(180deg)}
-.home-more-links{display:grid;gap:3px;padding:6px;border:1px solid var(--line);border-radius:10px;background:#fff;margin-top:6px}
-.home-more-links a{display:flex;align-items:center;justify-content:space-between;min-height:44px;gap:5px;padding:8px;border-radius:7px;font-size:13px;color:var(--teal-dark);font-weight:600}
+.home-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.home-shortcut{min-width:0;min-height:58px;display:flex;align-items:center;justify-content:center;gap:9px;padding:9px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--teal-dark);font-size:14px;font-weight:650;text-align:center;line-height:1.35;box-shadow:var(--shadow)}
+.home-shortcut:hover,.home-shortcut:active{background:var(--mint);border-color:#91c9bb}
+.home-page .home-shortcut>.mode-symbol{flex:0 0 auto;width:28px;height:28px;font-size:18px;margin:0;border-radius:7px;background:transparent;border:0}
 .back-home{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:14px;color:var(--teal-dark);font-weight:650;margin:0 0 10px;padding:6px 7px;border-radius:7px}
 .back-home span{font-size:26px;line-height:1}
 .back-home:hover{background:var(--mint)}
@@ -205,7 +201,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
  .home-page .mode-card>.mode-arrow{position:static;grid-column:3;grid-row:1/span 2;font-size:24px;justify-self:center;align-self:center}
  .home-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .home-tool{padding:10px 8px;width:100%;font-size:14px}
- .home-more-links a{font-size:13px}
+ .home-shortcuts{gap:8px}
+ .home-shortcut{min-height:64px;flex-direction:column;gap:3px;padding:7px 3px;font-size:13px;border-radius:10px}
+ .home-page .home-shortcut>.mode-symbol{width:22px;height:22px;font-size:20px}
  .back-home{margin-bottom:8px;padding:4px 5px;min-height:44px}
 }
 @media(max-width:360px){

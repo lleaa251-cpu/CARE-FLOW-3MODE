@@ -63,6 +63,8 @@ const nameOf=id=>M.resident(state,id)?.name||id, dayRecords=(date=workDate)=>sta
 const sorted=rs=>[...rs].sort((a,b)=>(b.date+" "+b.time).localeCompare(a.date+" "+a.time));
 function statusChip(s){return '<span class="chip '+E(s)+'">'+E(status[s]||s)+'</span>';}
 const modeIcons={
+ review:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="m8 12 3 3 5-6"/>',
+ report:'<path d="M5 3h9l5 5v13H5zM14 3v5h5M8 12h8M8 16h6"/>',
  bolt:'<path d="M13 2 3.5 13H11l-1 9 10.5-12H13l1-8Z"/>',
  clipboard:'<rect x="4" y="4" width="16" height="18" rx="2"/><rect x="8" y="2" width="8" height="4" rx="1" fill="currentColor" stroke="none"/><path d="M8 10h.01M11 10h5M8 14h.01M11 14h5M8 18h.01M11 18h5"/>',
  users:'<circle cx="9" cy="7" r="3.2"/><path d="M2 20v-2a7 7 0 0 1 14 0v2M16 4a3.2 3.2 0 0 1 0 6.4M22 20v-2a6 6 0 0 0-4.5-5.8"/>'
@@ -86,7 +88,7 @@ function homeView(){
  '<a class="home-summary-card" href="#todos"><span class="home-summary-label">我的待辦 <span aria-hidden="true">›</span></span><strong id="home-todo-count">'+count+'<small> 項</small></strong><span class="home-summary-caption">待處理紀錄與交班</span></a>'+
  '<a class="home-summary-card" href="#progress"><span class="home-summary-label">今日進度 <span aria-hidden="true">›</span></span><strong id="home-progress-rate">'+(percent===null?"—":percent+'<small>%</small>')+'</strong><span class="home-summary-caption">'+(total?checked+'/'+total+' 項已覆核':"今日無照護計畫")+'</span></a></div></section>'+
  '<section class="home-section" aria-labelledby="home-record-heading"><h2 id="home-record-heading">照護紀錄</h2>'+modes()+'</section>'+
- '<details class="home-more home-bottom"><summary class="home-tool">其他功能 <span aria-hidden="true">⌄</span></summary><div class="home-more-links"><a href="#residents">長者管理 <span aria-hidden="true">›</span></a><a href="#review">紀錄與覆核 <span aria-hidden="true">›</span></a><a href="#reports">報告與交班 <span aria-hidden="true">›</span></a></div></details></section>';
+ '<section class="home-section home-bottom" aria-labelledby="home-other-heading"><h2 id="home-other-heading">其他功能</h2><div class="home-shortcuts"><a class="home-shortcut" href="#residents">'+icon("users")+'<span>長者管理</span></a><a class="home-shortcut" href="#review">'+icon("review")+'<span>紀錄與覆核</span></a><a class="home-shortcut" href="#reports">'+icon("report")+'<span>報告與交班</span></a></div></section></section>';
 }
 function stats(){
  const records=dayRecords(progressDate),{checked,total}=planProgress(progressDate);

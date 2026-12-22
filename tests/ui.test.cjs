@@ -11,6 +11,7 @@ test('each route renders its main UI without throwing',()=>{
   if(route==='home'){
    assert.ok(html.includes('照護紀錄')&&html.includes('href="#todos"')&&!html.includes('featured'));
    assert.equal((html.match(/data-action="mode"/g)||[]).length,3);
+   assert.equal((html.match(/class="home-shortcut"/g)||[]).length,3);assert.ok(!html.includes('<details class="home-more'));
    assert.ok(!html.includes('entry-panel')&&!html.includes('class="metrics"')&&!html.includes('id="workDate"'),'home is a choice-only portal');
    assert.ok(html.includes('href="#progress"')&&html.includes('href="#residents"')&&html.includes('href="#review"')&&html.includes('href="#reports"'),'all secondary pages remain reachable');
   }else assert.ok(!html.includes('data-action="mode"'),'mode selector is only on the homepage');}
