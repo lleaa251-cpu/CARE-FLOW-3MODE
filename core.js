@@ -37,11 +37,11 @@ const isActive=r=>!!r&&r.active!==false;
 const caregiverIds=staff.filter(s=>s.role==="照服員").map(s=>s.id);
 const assignee=r=>r?.assignee!==undefined?r.assignee:(r?.group==="A 組"?"S01":r?.group==="B 組"?"S02":"");
 const activeResidents=state=>state.residents.filter(isActive);
-const personOrder=(a,b)=>String(a.group).localeCompare(String(b.group),"zh-Hant",{numeric:true})||String(a.seat).localeCompare(String(b.seat),"zh-Hant",{numeric:true})||a.id.localeCompare(b.id,"en",{numeric:true});
+const personOrder=(a,b)=>a.id.localeCompare(b.id,"en",{numeric:true});
 const safePhoto=p=>typeof p==="string"&&p.length<=160000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p);
 function residentSearch(state,{scope="all",group="",query="",includeInactive=false,operator=state.operator,excludeActive=false}={}){
  const q=String(query).trim().normalize("NFKC").toLowerCase();
- return state.residents.filter(r=>(includeInactive||isActive(r))&&(!excludeActive||!isActive(r))&&(scope!=="mine"||assignee(r)===operator)&&(!group||r.group===group)&&(!q||[r.name,r.id,r.seat,r.group].some(v=>String(v??"").normalize("NFKC").toLowerCase().includes(q)))).sort(personOrder);
+ return state.residents.filter(r=>(includeInactive||isActive(r))&&(!excludeActive||!isActive(r))&&(scope!=="mine"||assignee(r)===operator)&&(!group||r.group===group)&&(!q||[r.name,r.id,r.seat].some(v=>String(v??"").normalize("NFKC").toLowerCase().includes(q)))).sort(personOrder);
 }
 function nextResidentId(state){
  let n=1;while(resident(state,"L"+String(n).padStart(2,"0")))n++;return "L"+String(n).padStart(2,"0");
@@ -54,7 +54,7 @@ function saveResident(state,input,operator,{editId=null}={}){
  if(!/^[A-Z0-9][A-Z0-9_-]{0,19}$/.test(id))throw Error("長者編號限 1–20 個英數字、底線或連字號");
  if(original&&id!==original.id)throw Error("已建立的長者編號不可變更");
  if(!original&&resident(state,id))throw Error("長者編號已存在（含停用長者）");
- if(!name||name.length>30||!group||group.length>20||!seat||seat.length>20)throw Error("請填寫姓名、組別與座位（姓名最多 30 字）");
+ if(!name||name.length>30||group.length>20||seat.length>20)throw Error("請填寫姓名（最多 30 字），座位最多 20 字");
  if(assigned&&!caregiverIds.includes(assigned))throw Error("請選擇有效的負責照服員");
  if(notice.length>500)throw Error("照護注意事項最多 500 字");
  if(photo!==""&&!safePhoto(photo))throw Error("大頭照格式無效或過大，請重新選擇");
