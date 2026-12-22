@@ -30,7 +30,15 @@ for(const width of [320,360,390,430,768,1280]){
   assert.equal(await page.locator('#home-todo-count').innerText(),'0 項');
   await page.locator('[href="#progress"]').click();await page.locator('#progressDate').fill('2026-01-01');assert.ok(await page.getByRole('heading',{name:'歷史進度',exact:true}).isVisible());await page.locator('.back-home').click();await verify();
   await page.locator('[href="#progress"]').click();assert.equal(await page.locator('#progressDate').inputValue(),M.today());await page.locator('.back-home').click();
-  for(const mode of ['quick','complete','batch']){await page.locator('[data-mode="'+mode+'"]').click();await page.waitForURL('**#'+mode);await page.locator('.back-home').click();}
+  for(const mode of ['quick','complete','batch']){await page.locator('[data-mode="'+mode+'"]').click();await page.waitForURL('**#'+mode);
+   if(mode==="quick"){
+    const portraits=page.locator(".roster-list .roster-person img");
+    await portraits.first().waitFor();assert.equal(await portraits.count(),4);
+    for(const img of await portraits.all())await img.evaluate(e=>e.decode());
+    assert.ok(await portraits.evaluateAll(images=>images.every(e=>e.naturalWidth===320&&e.naturalHeight===320)));
+    assert.ok(await page.locator('.roster-list [data-id="L04"]').innerText().then(t=>t.includes("林伯伯")));
+   }
+   await page.locator('.back-home').click();}
   const saved=await snapshot();assert.equal(saved.records.length,13);assert.equal(saved.handoffs.length,1);assert.equal(saved.handoffs[0].done,true);
   await page.reload();await verify();
   await page.evaluate(()=>{let s=JSON.parse(localStorage.getItem(CareModel.KEY));s.residents.forEach(r=>r.active=false);localStorage.setItem(CareModel.KEY,JSON.stringify(s))});await page.reload();await verify();

@@ -9,7 +9,7 @@ let fullDate=today(),fullResident="all",fullPerson=null,fullCategory="toilet",fu
 const expandedLedgers=new Set();
 const draftEdits=new Map(),draftOpen=new Set(),fullPicked=new Set(),reviewPicked=new Set();
 const stressDemo=typeof location.search==="string"&&new URLSearchParams(location.search).get("demoRoster")==="30";
-try{if(stressDemo)state=M.demoRoster();else{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M.seed();}}
+try{if(stressDemo)state=M.demoRoster();else{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(M.withDemoAvatars(M.validateState(JSON.parse(raw)))):M.seed();}}
 catch(e){state=M.seed();storageOK=false;warning="本機測試資料讀取失敗，已暫停儲存。請先下載備份，不會覆蓋原始資料。";}
 const operator=()=>M.role(state.operator), currentResident=()=>M.resident(state,selected), mine=r=>r.staffId===state.operator, dataDate=r=>r.date===workDate;
 const pageSize=6, defaultScope=()=>"all";

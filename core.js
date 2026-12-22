@@ -38,7 +38,27 @@ const caregiverIds=staff.filter(s=>s.role==="照服員").map(s=>s.id);
 const assignee=r=>r?.assignee!==undefined?r.assignee:(r?.group==="A 組"?"S01":r?.group==="B 組"?"S02":"");
 const activeResidents=state=>state.residents.filter(isActive);
 const personOrder=(a,b)=>a.id.localeCompare(b.id,"en",{numeric:true});
-const safePhoto=p=>typeof p==="string"&&p.length<=160000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p);
+const demoAvatars={
+ L01:{name:"王伯伯",photo:"assets/avatars/l01.jpg"},
+ L02:{name:"李奶奶",photo:"assets/avatars/l02.jpg"},
+ L03:{name:"陳阿嬤",photo:"assets/avatars/l03.jpg"},
+ L04:{name:"林伯伯",photo:"assets/avatars/l04.jpg"}
+};
+const bundledPhotos=new Set(Object.values(demoAvatars).map(r=>r.photo));
+const safePhoto=p=>typeof p==="string"&&(bundledPhotos.has(p)||p.length<=160000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(p));
+const fourthResident=()=>({id:"L04",name:"林伯伯",assignee:"S02",active:true,group:"B 組",seat:"04",plan:["attendance","water","toilet","meal","activity"],notice:"",photo:demoAvatars.L04.photo});
+// A one-time upgrade for the original fictional roster. Never replace uploaded photos,
+// overwrite an occupied ID, restore disabled residents or alter care records.
+function withDemoAvatars(state){
+ if(state.demoAvatarsVersion===1)return state;
+ const originalRoster=["L01","L02","L03"].every(id=>resident(state,id)?.name===demoAvatars[id].name);
+ const residents=state.residents.map(r=>{
+  const d=demoAvatars[r.id];
+  return d&&r.name===d.name&&!r.photo?{...r,photo:d.photo}:r;
+ });
+ if(originalRoster&&!resident(state,"L04")&&!residents.some(r=>r.name===demoAvatars.L04.name))residents.push(fourthResident());
+ return {...state,residents,demoAvatarsVersion:1};
+}
 function residentSearch(state,{scope="all",group="",query="",includeInactive=false,operator=state.operator,excludeActive=false}={}){
  const q=String(query).trim().normalize("NFKC").toLowerCase();
  return state.residents.filter(r=>(includeInactive||isActive(r))&&(!excludeActive||!isActive(r))&&(scope!=="mine"||assignee(r)===operator)&&(!group||r.group===group)&&(!q||[r.name,r.id,r.seat].some(v=>String(v??"").normalize("NFKC").toLowerCase().includes(q)))).sort(personOrder);
@@ -72,12 +92,13 @@ const canReview=(operator,category)=>Boolean(categories[category]&&(categories[c
 const statusLabel={draft:"草稿待補登",pending:"待覆核",returned:"退回補正",confirmed:"已覆核"};
 function seed(){
  const day=today(),residents=[
-  {id:"L01",name:"王伯伯",assignee:"S01",active:true,group:"A 組",seat:"01",plan:[...defaultPlans],notice:"行走需陪同，吞嚥時留意。"},
-  {id:"L02",name:"李奶奶",assignee:"S01",active:true,group:"A 組",seat:"02",plan:["attendance","water","toilet","meal","activity"],notice:"依個人照護計畫記錄。"},
-  {id:"L03",name:"陳阿嬤",assignee:"S02",active:true,group:"B 組",seat:"03",plan:["attendance","vital","meal","activity","safety"],notice:"外出活動須留意步態。"}
+  {id:"L01",name:"王伯伯",assignee:"S01",active:true,group:"A 組",seat:"01",plan:[...defaultPlans],notice:"行走需陪同，吞嚥時留意。",photo:demoAvatars.L01.photo},
+  {id:"L02",name:"李奶奶",assignee:"S01",active:true,group:"A 組",seat:"02",plan:["attendance","water","toilet","meal","activity"],notice:"依個人照護計畫記錄。",photo:demoAvatars.L02.photo},
+  {id:"L03",name:"陳阿嬤",assignee:"S02",active:true,group:"B 組",seat:"03",plan:["attendance","vital","meal","activity","safety"],notice:"外出活動須留意步態。",photo:demoAvatars.L03.photo},
+  fourthResident()
  ];
  const r=(id,residentId,time,category,values,status="confirmed",note="")=>({id,residentId,date:day,time,category,values,status,note,staffId:"S01",createdAt:day+"T"+time+":00+08:00",updatedAt:day+"T"+time+":00+08:00",history:[],reviewer:status==="confirmed"?(categories[category].clinical?"N01":"A01"):null});
- return {version:VERSION,operator:"S01",residents,records:[
+ return {version:VERSION,demoAvatarsVersion:1,operator:"S01",residents,records:[
   r("R01","L01","08:25","attendance",{event:"入托簽到",transport:"交通車"}),
   r("R02","L01","09:05","vital",{systolic:"128",diastolic:"76",pulse:"72",temperature:"36.5"}),
   r("R03","L02","10:15","activity",{activity:"手作",participation:"主動參與",emotion:"愉悅",duration:"20"}),
@@ -95,7 +116,7 @@ function seed(){
 }
 function demoRoster(){
  let state=seed();
- for(let i=4;i<=30;i++){
+ for(let i=5;i<=30;i++){
   const n=String(i).padStart(2,"0"),group=["A 組","B 組","C 組"][Math.floor((i-1)/10)],assigned=i%2===0?"S01":"S02";
   state=saveResident(state,{id:"L"+n,name:"測試長者"+n,group,seat:n,assignee:assigned,notice:"",plan:defaultPlans,photo:""},"A01");
  }
@@ -230,6 +251,6 @@ function validateState(s){
  if(ids.size!==s.residents.length||s.residents.some(r=>!Array.isArray(r.plan)||r.plan.some(k=>!categories[k])||(r.active!==undefined&&typeof r.active!=="boolean")||(r.assignee!==undefined&&r.assignee!==""&&!caregiverIds.includes(r.assignee))||(r.photo!==undefined&&r.photo!==""&&!safePhoto(r.photo)))||s.records.some(r=>!ids.has(r.residentId)||!categories[r.category]||!statusLabel[r.status]||!role(r.staffId)||!r.values))throw Error("本機資料內容不相容");
  return s;
 }
-return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,isActive,assignee,activeResidents,residentSearch,nextResidentId,safePhoto,saveResident,setResidentActive,canReview,statusLabel,seed,demoRoster,clone,uid,known,validateRecord,saveRecord,batchSave,saveDrafts,review,requiresIndividualReview,canBatchReview,reviewMany,planStatus,describe,familySummary,validateState};
+return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,isActive,assignee,activeResidents,residentSearch,nextResidentId,safePhoto,withDemoAvatars,saveResident,setResidentActive,canReview,statusLabel,seed,demoRoster,clone,uid,known,validateRecord,saveRecord,batchSave,saveDrafts,review,requiresIndividualReview,canBatchReview,reviewMany,planStatus,describe,familySummary,validateState};
 });
 
