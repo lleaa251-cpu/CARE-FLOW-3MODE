@@ -5,11 +5,13 @@ const E=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt
 const cat=M.categories, entries=Object.entries(cat), dateText=d=>d?.replaceAll("-","/")||"", today=M.today;
 let state, raw=null, storageOK=true, warning="", view="home", lastEntryMode=null, toastTimer, selected="L01", category="toilet", editId=null, workDate=today(), reportDate=today(), reportResident="L01", reportType="internal", reviewFilter="all", reviewDate=today(), residentId="L01", batchCategory="activity", batchRows={}, lastBatch=null, batchCommon={}, batchDate=today(), batchTime=M.clock(), batchConfirmed=false;
 let capture={values:{},note:"",date:today(),time:M.clock()}, fullNew={values:{},note:"",date:today(),time:M.clock()};
+let fullDate=today(),fullResident="all",fullPerson="L01",fullCategory="toilet",fullNewVisible=false,reviewResident="all";
+const draftEdits=new Map(),draftOpen=new Set(),fullPicked=new Set(),reviewPicked=new Set();
 try{raw=localStorage.getItem(M.KEY);state=raw?M.validateState(JSON.parse(raw)):M.seed();}
 catch(e){state=M.seed();storageOK=false;warning="本機測試資料讀取失敗，已暫停儲存。請先下載備份，不會覆蓋原始資料。";}
 const operator=()=>M.role(state.operator), currentResident=()=>M.resident(state,selected)||state.residents[0], mine=r=>r.staffId===state.operator, dataDate=r=>r.date===workDate;
 const status={...M.statusLabel,missing:"尚未登錄"};
-const modeInfo=[["quick","bolt","快速紀錄","現場先記重點"],["complete","clipboard","完整紀錄","補齊草稿、送出覆核"],["batch","users","批量紀錄","一次記錄多位長者"]];
+const modeInfo=[["quick","bolt","快速紀錄","現場先記重點"],["complete","clipboard","完整紀錄","集中補登、批次送審"],["batch","users","批量紀錄","一次記錄多位長者"]];
 function persist(next){
  if(!storageOK){toast(warning,true);return false;}
  try{if(localStorage.getItem(M.KEY)!==raw)throw Error("另一分頁已更新測試資料，請重新整理後再操作。");M.validateState(next);const serialized=JSON.stringify(next);localStorage.setItem(M.KEY,serialized);raw=serialized;state=next;return true;}
@@ -78,7 +80,7 @@ const workDateControl=()=>'<div class="date-control">'+dateField("workDate",work
 const backHome=()=>'<a class="back-home" href="#home"><span aria-hidden="true">‹</span> 返回首頁</a>';
 function recordView(active){
  const info=modeInfo.find(([key])=>key===active);
- return backHome()+head(info[2],info[3],workDateControl())+(active==="quick"?quickForm():active==="complete"?completeForm():batchForm());
+ return backHome()+head(info[2],info[3],active==="complete"?'<div class="date-control">'+dateField("fullDate",fullDate,"紀錄日期")+'</div>':workDateControl())+(active==="quick"?quickForm():active==="complete"?completeForm():batchForm());
 }
 function progressView(){
  return backHome()+head("今日進度","確認各長者的紀錄與覆核狀態。",workDateControl())+stats()+progress();
@@ -88,16 +90,59 @@ function recordCard(r,{action="",extra=""}={}){
  const staff=M.role(r.staffId);
  return '<article class="record-card"><div class="record-top"><div><b>'+E(nameOf(r.residentId))+'</b> <small>'+E(r.residentId)+' · '+dateText(r.date)+' '+E(r.time)+'</small></div>'+statusChip(r.status)+'</div><div class="record-main"><b>'+E(cat[r.category].label)+'</b><p>'+E(M.describe(r))+'</p></div>'+(r.reviewNote?'<div class="notice warning">覆核備註：'+E(r.reviewNote)+'</div>':"")+(r.history?.length?'<details class="record-history"><summary>查看原始紀錄及處理歷程（'+r.history.length+'）</summary>'+r.history.map(h=>'<div><b>'+E(h.action)+' · '+E(M.role(h.by)?.name||h.by)+'</b><small>'+E(h.at)+'</small>'+(h.before?'<p>原內容：'+E(M.describe({...r,values:h.before.values,note:h.before.note}))+'｜原時間：'+E(h.before.time)+'</p>':h.note?'<p>'+E(h.note)+'</p>':'')+'</div>').join("")+'</details>':'')+'<div class="record-bottom"><small>紀錄者：'+E(staff?.name||"未記錄")+(r.reviewer?' · 覆核者：'+E(M.role(r.reviewer)?.name):"")+'</small>'+action+extra+'</div></article>';
 }
+const draftEligible=r=>mine(r)&&["draft","returned"].includes(r.status)&&operator().create;
+const draftInput=r=>({...r,...(draftEdits.get(r.id)||{})});
+const draftDirty=r=>{const x=draftEdits.get(r.id);return !!x&&(x.time!==r.time||x.note!==(r.note||"")||Object.keys({...x.values,...r.values}).some(k=>String(x.values[k]??"")!==String(r.values[k]??"")));};
+const draftChanges=()=>state.records.filter(r=>draftEligible(r)&&draftDirty(r)).map(draftInput);
+const fullRecords=()=>state.records.filter(r=>r.date===fullDate&&(fullResident==="all"||r.residentId===fullResident));
+const reviewRecords=()=>state.records.filter(r=>r.date===reviewDate&&(reviewResident==="all"||r.residentId===reviewResident)&&(reviewFilter==="all"||r.status===reviewFilter||reviewFilter==="mine"&&r.status==="pending"&&M.canReview(state.operator,r.category)||reviewFilter==="individual"&&r.status==="pending"&&M.requiresIndividualReview(r)));
+const chronological=rs=>[...rs].sort((a,b)=>a.time.localeCompare(b.time)||a.category.localeCompare(b.category));
+const draftReady=r=>draftEligible(r)&&M.validateRecord(draftInput(r),state,{complete:true}).length===0;
+const reviewReady=r=>M.canBatchReview(state,r,state.operator);
+function personFilter(id,value){return '<label class="field"><span>長者</span><select id="'+id+'"><option value="all" '+(value==="all"?"selected":"")+'>全部長者</option>'+state.residents.map(r=>'<option value="'+E(r.id)+'" '+(value===r.id?"selected":"")+'>'+E(r.id+"｜"+r.name)+'</option>').join("")+'</select></label>';}
+function groupRecords(records,kind){
+ return state.residents.map(res=>{
+  const list=chronological(records.filter(r=>r.residentId===res.id));
+  if(!list.length)return "";
+  const eligible=list.filter(kind==="full"?draftReady:reviewReady),pending=list.filter(r=>kind==="full"?draftEligible(r):r.status==="pending"&&M.canReview(state.operator,r.category));
+  const action=eligible.length?btn("勾選本位 "+eligible.length+" 筆",kind==="full"?"fullPickGroup":"reviewPickGroup",'data-id="'+E(res.id)+'"'):"";
+  return '<section class="panel ledger-group"><div class="ledger-head"><div class="ledger-person"><span class="avatar">'+E(res.name[0])+'</span><div><h2>'+E(res.name)+'</h2><small>'+E(res.id+" · "+res.group+" · "+dateText(list[0].date))+'</small></div></div><div class="ledger-head-tools"><span class="count">'+list.length+' 筆紀錄'+(pending.length?" · "+pending.length+" 筆待處理":"")+'</span>'+action+'</div></div>'+
+  '<div class="ledger-labels" aria-hidden="true"><span></span><span>時間／類別</span><span>照護內容</span><span>狀態／操作</span></div><div class="ledger-list">'+list.map(r=>ledgerRow(r,kind)).join("")+'</div></section>';
+ }).join("");
+}
+function ledgerHistory(r){return r.history?.length?'<details class="ledger-history"><summary>紀錄歷程（'+r.history.length+'）</summary>'+r.history.map(h=>'<div><b>'+E(h.action)+' · '+E(M.role(h.by)?.name||h.by)+'</b><small>'+E(h.at)+'</small>'+(h.before?'<p>原內容：'+E(M.describe({...r,values:h.before.values,note:h.before.note}))+'｜原時間：'+E(h.before.time)+'</p>':h.note?'<p>'+E(h.note)+'</p>':"")+'</div>').join("")+'</details>':"";}
+function ledgerRow(r,kind){
+ const draft=kind==="full"&&draftEligible(r),review=kind==="review"&&r.status==="pending"&&M.canReview(state.operator,r.category);
+ const shown=draft?draftInput(r):r,issue=draft?M.validateRecord(shown,state,{complete:true}):[],individual=M.requiresIndividualReview(shown),validReview=review&&M.validateRecord(r,state).length===0;
+ const canPick=draft||reviewReady(r)&&kind==="review",chosen=kind==="full"?fullPicked.has(r.id):reviewPicked.has(r.id),open=draft&&draftOpen.has(r.id);
+ const pick=canPick?'<label class="ledger-check"><input type="checkbox" data-'+(kind==="full"?"full-pick":"review-pick")+'="'+E(r.id)+'" '+(chosen?"checked":"")+' aria-label="勾選 '+E(nameOf(r.residentId)+" "+r.time+" "+cat[r.category].label)+'"></label>':'<span class="ledger-no-check" aria-hidden="true"></span>';
+ let actions="";
+ if(draft)actions=btn(open?"收合修改":"補充／修改","toggleDraft",'data-id="'+E(r.id)+'" aria-expanded="'+open+'"');
+ else if(review)actions=(individual&&validReview?btn("個別確認","confirmRecord",'data-id="'+E(r.id)+'"',"primary"):"")+btn("退回補正","returnRecord",'data-id="'+E(r.id)+'"');
+ else if(kind==="review"&&draftEligible(r))actions=btn("進入補登","toEdit",'data-id="'+E(r.id)+'"');
+ const extras=(draftDirty(r)?'<span class="ledger-mark edited">未儲存修改</span>':"")+(draft&&issue.length?'<div class="ledger-issue">'+E(issue.join("；"))+'</div>':"")+(individual?'<span class="ledger-mark individual">個別核對</span>':"")+(review&&!validReview?'<span class="ledger-mark individual">資料需補正</span>':"");
+ const editor=open?'<div class="ledger-editor"><h3>補充 '+E(cat[r.category].label)+'</h3><div class="entry-fields">'+fieldHTML(cat[r.category],shown.values,"draft:"+r.id)+'</div>'+timeFields(shown.date,shown.time,"draft:"+r.id,true)+noteField(shown.note,"draft:"+r.id)+'<small class="helper">可連續修改多筆；收合後繼續核對，再儲存全部修改或批次送審。</small></div>':"";
+ return '<article id="ledger-'+E(r.id)+'" class="ledger-row '+(chosen?"picked ":"")+(individual?"needs-individual":"")+'">'+pick+
+ '<div class="ledger-time"><strong>'+E(shown.time)+'</strong><span>'+E(cat[r.category].label)+'</span></div>'+
+ '<div class="ledger-content"><p>'+E(M.describe(shown))+'</p>'+extras+(r.reviewNote?'<p class="ledger-issue">覆核備註：'+E(r.reviewNote)+'</p>':"")+
+ '<small>紀錄者：'+E(M.role(r.staffId)?.name||"未記錄")+(r.reviewer?' · 覆核者：'+E(M.role(r.reviewer)?.name||""):"")+'</small>'+ledgerHistory(r)+'</div>'+
+ '<div class="ledger-status">'+statusChip(r.status)+(r.status==="pending"?'<small>'+E(cat[r.category].clinical?"護理覆核":"行政覆核")+'</small>':"")+(actions?'<div class="ledger-actions">'+actions+'</div>':"")+'</div>'+editor+'</article>';
+}
+function fullNewCapture(){return {values:{},note:"",date:fullDate,time:fullDate===today()?M.clock():""};}
+function fullNewForm(){
+ const r=M.resident(state,fullPerson)||state.residents[0],form=fullNew;
+ return '<section id="directFull" class="panel entry-panel">'+panelHead("新增完整紀錄","直接新增個別紀錄，不必先建立快速草稿。",btn("收合","closeFullNew"))+
+ '<div class="entry-body"><div class="field"><span>長者</span>'+people(r.id)+'</div>'+contextNotice(r)+'<div class="field"><span>紀錄類別</span>'+categories(fullCategory)+'</div><div class="entry-fields">'+fieldHTML(cat[fullCategory],form.values,"full")+'</div>'+timeFields(form.date,form.time,"full")+noteField(form.note,"full")+'<div class="button-row">'+btn("儲存草稿","fullSave")+btn("確認並送覆核","fullSend","","primary")+'</div></div></section>';
+}
+function ledgerSticky(kind,n){return n?'<div class="ledger-sticky" aria-label="批次操作"><strong>已勾選 '+n+' 筆</strong>'+btn(kind==="full"?"送出待覆核":"確認已勾選",kind==="full"?"sendFullPicked":"confirmReviewPicked","","primary")+'</div>':"";}
 function completeForm(){
  if(!operator().create)return '<section class="panel empty">僅照服員或護理人員可補登。請切換示範身分，或前往紀錄與覆核。</section>';
- const list=drafts(),editing=editId?list.find(r=>r.id===editId):null, r=editing?M.resident(state,editing.residentId):currentResident(), kind=editing?editing.category:category, form=fullNew;
- const selectedForm=editing?'<div class="notice">正在補登 '+E(r.name+'｜'+editing.date+' '+editing.time)+'，原始草稿與修改歷程會保留。</div>':"";
- return '<div class="complete-layout"><section class="panel draft-list">'+panelHead("待補登清單","自己的未送出草稿與退回紀錄",'<span class="count">'+list.length+' 筆</span>')+
- (list.length?list.map(d=>'<button class="draft-item '+(editId===d.id?"selected":"")+'" type="button" data-action="edit" data-id="'+E(d.id)+'"><span><b>'+E(nameOf(d.residentId))+' · '+E(cat[d.category].label)+'</b><small>'+dateText(d.date)+' '+E(d.time)+' · '+E(M.describe(d))+'</small></span>'+statusChip(d.status)+'</button>').join(""):'<p class="empty">目前沒有待補登草稿。</p>')+btn("新增完整紀錄","newFull","",'secondary')+'</section>'+
- '<section class="panel entry-panel">'+panelHead(editing?"補充完整紀錄":"新增完整紀錄",editing?"核對實際日期、時間與照護內容，再送出覆核。":"可直接完整輸入，不一定先建立快速草稿。")+
- '<div class="entry-body">'+selectedForm+'<div class="field"><span>長者</span>'+people(r.id,!!editing)+'</div>'+contextNotice(r)+'<div class="field"><span>紀錄類別</span>'+categories(kind,!!editing)+'</div><div class="entry-fields">'+fieldHTML(cat[kind],form.values,"full")+'</div>'+
- timeFields(form.date,form.time,"full",!!editing)+noteField(form.note,"full")+
- '<div class="button-row">'+btn("儲存草稿","fullSave")+btn("確認並送覆核","fullSend","","primary")+'</div><small class="helper">送出後由有權限的示範角色人工確認；若有缺漏，會保留草稿並提示修正。</small></div></section></div>';
+ const records=fullRecords(),own=records.filter(draftEligible),ready=own.filter(draftReady),picked=own.filter(r=>fullPicked.has(r.id)),elsewhere=drafts().filter(r=>r.date!==fullDate);
+ return '<section class="panel ledger-toolbar">'+panelHead("待補登清單",own.length+" 筆待補登 · "+ready.length+" 筆欄位完整",btn("＋ 新增完整紀錄","newFull"))+
+ '<div class="ledger-tools-body"><div class="filter-row">'+personFilter("fullResident",fullResident)+'</div>'+
+ (elsewhere.length?'<div class="notice">其他日期另有 '+elsewhere.length+' 筆待補登。 '+btn("查看 "+dateText(elsewhere[0].date),"fullOtherDate",'data-id="'+E(elsewhere[0].date)+'"')+'</div>':"")+
+ '<div class="ledger-bulk"><div class="ledger-select"><strong>已勾選 '+picked.length+' 筆</strong>'+btn("勾選全部欄位完整","fullPickAll",ready.length?"":"disabled")+btn("取消勾選","fullClear",picked.length?"":"disabled")+'</div><div class="ledger-submit">'+btn("儲存全部修改","saveFullChanges") + btn("送出已勾選（"+picked.length+"）","sendFullPicked",picked.length?"":"disabled","primary")+'</div></div><small class="helper">同一日期依長者完整呈現；只送出勾選的本人草稿或退回紀錄，缺漏會保留待補登。</small></div></section>'+
+ (fullNewVisible?fullNewForm():"")+(groupRecords(records,"full")||'<section class="panel empty">這天沒有符合條件的紀錄，可新增完整紀錄。</section>')+ledgerSticky("full",picked.length);
 }
 const batchBase=()=>({category:batchCategory,date:batchDate,time:batchTime,values:batchCommon});
 function batchSelection(){return state.residents.filter(r=>batchRows[r.id]?.selected);}
@@ -126,15 +171,14 @@ function residentView(){
  '<h3>近期照護紀錄</h3>'+sorted(state.records.filter(x=>x.residentId===r.id)).slice(0,6).map(x=>recordCard(x)).join("")+'</div></section></div>';
 }
 function reviewView(){
- const records=sorted(state.records.filter(r=>r.date===reviewDate&&(reviewFilter==="all"||r.status===reviewFilter)));
- const list=records.map(r=>{
- const can=r.status==="pending"&&M.canReview(state.operator,r.category);
- const actions=can?btn("退回補正","returnRecord",'data-id="'+E(r.id)+'"')+btn("人工確認","confirmRecord",'data-id="'+E(r.id)+'"',"primary"):mine(r)&&["draft","returned"].includes(r.status)?btn("進入補登","toEdit",'data-id="'+E(r.id)+'"'):"";
- return recordCard(r,{action:actions});
- }).join("");
- return head("紀錄與覆核","逐筆查閱實際紀錄、來源、狀態及負責人。")+'<div class="filter-row">'+dateField("reviewDate",reviewDate)+
- '<label class="field"><span>紀錄狀態</span><select id="reviewFilter">'+[["all","全部"],["draft","草稿"],["pending","待覆核"],["returned","退回補正"],["confirmed","已覆核"]].map(([v,l])=>'<option value="'+v+'" '+(v===reviewFilter?"selected":"")+'>'+l+'</option>').join("")+'</select></label><div class="notice">目前：'+E(operator().role)+'。護理人員覆核生命徵象、用藥及異常事件；行政／主管覆核日常紀錄。</div></div>'+
- '<section class="panel record-list">'+panelHead("紀錄清單",records.length+" 筆")+ (list||'<p class="empty">這個日期沒有符合條件的紀錄。</p>')+'</section>';
+ const records=reviewRecords(),ready=records.filter(reviewReady),pending=records.filter(r=>r.status==="pending"&&M.canReview(state.operator,r.category)),individual=pending.filter(M.requiresIndividualReview),picked=ready.filter(r=>reviewPicked.has(r.id)),canAny=operator().reviewClinical||operator().reviewGeneral;
+ return head("紀錄與覆核","同一位長者的當日紀錄一次核對。")+
+ '<section class="panel ledger-toolbar">'+panelHead("紀錄清單",records.length+" 筆紀錄 · 待我覆核 "+pending.length+" 筆")+
+ '<div class="ledger-tools-body"><div class="filter-row ledger-filters">'+dateField("reviewDate",reviewDate)+personFilter("reviewResident",reviewResident)+
+ '<label class="field"><span>紀錄狀態</span><select id="reviewFilter">'+[["all","全部紀錄"],["mine","待我覆核"],["individual","個別核對項目"],["draft","草稿"],["pending","待覆核"],["returned","退回補正"],["confirmed","已覆核"]].map(([v,l])=>'<option value="'+v+'" '+(v===reviewFilter?"selected":"")+'>'+l+'</option>').join("")+'</select></label></div>'+
+ '<div class="notice">目前：'+E(operator().role)+'。'+(operator().reviewClinical?"僅能覆核生命徵象、用藥和異常事件。":operator().reviewGeneral?"僅能覆核日常照護紀錄。":"可查看紀錄，沒有覆核權限。")+(individual.length?" 有 "+individual.length+" 筆需個別核對。":"")+'</div>'+
+ (canAny?'<div class="ledger-bulk"><div class="ledger-select"><strong>已勾選 '+picked.length+' 筆</strong>'+btn("勾選全部可批次","reviewPickAll",ready.length?"":"disabled")+btn("取消勾選","reviewClear",picked.length?"":"disabled")+'</div><div class="ledger-submit">'+btn("確認已勾選（"+picked.length+"）","confirmReviewPicked",picked.length?"":"disabled","primary")+'</div></div><small class="helper">請先閱讀紀錄再勾選，並確認每筆內容。明確的異常或缺漏不納入批次覆核；系統不判斷量測值是否正常。</small>':"")+'</div></section>'+
+ (groupRecords(records,"review")||'<section class="panel empty">這個日期沒有符合條件的紀錄。</section>')+ledgerSticky("review",picked.length);
 }
 function reportLines(){
  const records=sorted(state.records.filter(r=>r.date===reportDate&&(reportResident==="all"||r.residentId===reportResident))).reverse();
@@ -163,13 +207,14 @@ function render(){
  const focused=["home","quick","complete","batch","progress"].includes(active);
  const page=active==="home"?homeView():active==="progress"?progressView():["quick","complete","batch"].includes(active)?recordView(active):active==="residents"?residentView():active==="review"?reviewView():reportsView();
  app.classList.toggle("home-page",active==="home");
+ app.classList.toggle("ledger-selected",active==="complete"&&fullRecords().some(r=>fullPicked.has(r.id)&&draftEligible(r))||active==="review"&&reviewRecords().some(r=>reviewPicked.has(r.id)&&reviewReady(r)));
  $(".topbar").classList.toggle("focused-header",focused);
  app.innerHTML=(warning?'<p class="notice warning">'+E(warning)+'</p>':"")+page;
  document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===(focused?"home":active);a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  $("#operator").innerHTML=M.staff.map(s=>'<option value="'+E(s.id)+'" '+(s.id===state.operator?"selected":"")+'>'+E(s.name+"｜"+s.role)+'</option>').join("");
  $("#operatorAvatar").textContent=operator().name[0];
 }
-function selectForm(prefix){if(prefix==="quick")return capture;if(prefix==="full")return fullNew;if(prefix==="batch")return {values:batchCommon};if(prefix.startsWith("row:"))return batchRows[prefix.slice(4)];return null;}
+function selectForm(prefix){if(prefix==="quick")return capture;if(prefix==="full")return fullNew;if(prefix==="batch")return {values:batchCommon};if(prefix.startsWith("row:"))return batchRows[prefix.slice(4)];if(prefix.startsWith("draft:"))return draftEdits.get(prefix.slice(6));return null;}
 function refreshChoices(button){const parent=button.closest(".choices");parent?.querySelectorAll("button").forEach(b=>{const on=b.dataset.value===button.dataset.value?button.classList.contains("selected"):false;b.classList.toggle("selected",on);b.setAttribute("aria-pressed",String(on));});}
 function invalidateBatch(){if(lastBatch){lastBatch=null;batchConfirmed=false;const p=$(".batch-preview");p?.remove();}}
 function captureInput(el){
@@ -185,24 +230,67 @@ function captureInput(el){
  }
  if(prefix==="batch"||prefix.startsWith("row:"))invalidateBatch();
 }
-function resetEntry(){capture=newCapture();fullNew=newCapture();editId=null;}
-function choosePerson(id){if(!M.resident(state,id)||editId&&view==="complete")return;const form=view==="complete"?fullNew:capture;if(Object.values(form.values).some(M.known)||M.known(form.note)){if(!confirm("目前尚未暫存的內容將清空，確定切換長者？"))return;}
- selected=id;if(view==="complete")fullNew=newCapture();else capture=newCapture();render();}
-function chooseCategory(key){if(!cat[key]||editId&&view==="complete")return;const form=view==="complete"?fullNew:capture;if(key===category)return;if(Object.values(form.values).some(M.known)||M.known(form.note)){if(!confirm("切換類別會清除尚未暫存的內容，確定切換？"))return;}
- category=key;const reset={values:{},note:"",date:form.date,time:form.time};if(view==="complete")fullNew=reset;else capture=reset;render();}
+function resetEntry(){capture=newCapture();fullNew=fullNewCapture();editId=null;}
+function choosePerson(id){
+ if(!M.resident(state,id))return;const isFull=view==="complete",form=isFull?fullNew:capture;
+ if(id===(isFull?fullPerson:selected))return;
+ if((Object.values(form.values).some(M.known)||M.known(form.note))&&!confirm("目前尚未暫存的內容將清空，確定切換長者？"))return;
+ if(isFull){fullPerson=id;fullNew=fullNewCapture();}else{selected=id;capture=newCapture();}render();
+}
+function chooseCategory(key){
+ if(!cat[key])return;const isFull=view==="complete",form=isFull?fullNew:capture;
+ if(key===(isFull?fullCategory:category))return;
+ if((Object.values(form.values).some(M.known)||M.known(form.note))&&!confirm("切換類別會清除尚未暫存的內容，確定切換？"))return;
+ const reset={values:{},note:"",date:form.date,time:form.time};
+ if(isFull){fullCategory=key;fullNew=reset;}else{category=key;capture=reset;}render();
+}
 function saveCurrent(send,next=false){
- const isFull=view==="complete",form=isFull?fullNew:capture,base={...form,residentId:selected,category,...(isFull&&editId?{id:editId}:{})};
- if(isFull&&editId){const old=state.records.find(r=>r.id===editId);if(old){base.residentId=old.residentId;base.category=old.category;base.date=old.date;}}
+ const isFull=view==="complete",form=isFull?fullNew:capture,base={...form,residentId:isFull?fullPerson:selected,category:isFull?fullCategory:category};
  try{
   const updated=M.saveRecord(state,base,state.operator,{send});
   if(!persist(updated))return;
-  const savedName=nameOf(base.residentId);editId=null;capture=newCapture();fullNew=newCapture();
-  if(next){let i=state.residents.findIndex(r=>r.id===selected);selected=state.residents[(i+1)%state.residents.length].id;}
+  const savedName=nameOf(base.residentId);
+  if(isFull){fullDate=base.date;fullResident="all";fullPicked.clear();fullNew=fullNewCapture();fullNewVisible=false;}else{capture=newCapture();if(next){let i=state.residents.findIndex(r=>r.id===selected);selected=state.residents[(i+1)%state.residents.length].id;}}
   render();toast(send?"已送出待人工覆核。":"已暫存 "+savedName+" 的紀錄"+(next?"，已接續下一位。":"。"));
  }catch(e){toast(e.message,true);}
 }
-function editRecord(id){const r=state.records.find(x=>x.id===id);if(!r||!mine(r)||!["draft","returned"].includes(r.status)){toast("這筆紀錄不可由目前身分補登。",true);return;}
- editId=id;selected=r.residentId;category=r.category;fullNew={values:{...r.values},note:r.note,date:r.date,time:r.time};go("complete");}
+function openDraft(r){if(!draftEdits.has(r.id))draftEdits.set(r.id,{values:{...r.values},note:r.note||"",time:r.time,date:r.date});draftOpen.add(r.id);}
+function editRecord(id){
+ const r=state.records.find(x=>x.id===id);if(!r||!draftEligible(r)){toast("這筆紀錄不可由目前身分補登。",true);return;}
+ fullDate=r.date;fullResident=r.residentId;fullPicked.clear();openDraft(r);go("complete");
+ setTimeout(()=>document.getElementById("ledger-"+id)?.scrollIntoView({behavior:"smooth",block:"start"}),0);
+}
+function toggleDraft(id){
+ const r=state.records.find(x=>x.id===id);if(!r||!draftEligible(r))return;
+ if(draftOpen.has(id))draftOpen.delete(id);else openDraft(r);render();
+}
+function selectLedger(kind,residentId=null){
+ const scope=(kind==="full"?fullRecords():reviewRecords()).filter(r=>!residentId||residentId===r.residentId);
+ const picked=kind==="full"?fullPicked:reviewPicked;
+ for(const r of scope){picked.delete(r.id);if(kind==="full"?draftReady(r):reviewReady(r))picked.add(r.id);}render();
+}
+function saveDraftChanges(){
+ const changes=draftChanges();if(!changes.length)return toast("沒有尚未儲存的修改。");
+ try{const updated=M.saveDrafts(state,changes,state.operator,{send:false});if(!persist(updated))return;
+ for(const r of changes){draftEdits.delete(r.id);draftOpen.delete(r.id);}render();toast("已儲存 "+changes.length+" 筆修改，仍保留為草稿。");
+ }catch(e){toast(e.message,true);}
+}
+function sendFullPicked(){
+ const inputs=fullRecords().filter(r=>fullPicked.has(r.id)&&draftEligible(r)).map(draftInput);
+ try{
+  const updated=M.saveDrafts(state,inputs,state.operator,{send:true});
+  if(!confirm("已核對勾選的長者、日期、時間與照護內容？確定一次送出 "+inputs.length+" 筆待覆核紀錄。未勾選的草稿不會送出。"))return;
+  if(!persist(updated))return;
+  for(const r of inputs){draftEdits.delete(r.id);draftOpen.delete(r.id);fullPicked.delete(r.id);}render();toast("已批次送出 "+inputs.length+" 筆紀錄。");
+ }catch(e){toast(e.message,true);}
+}
+function confirmReviewPicked(){
+ const ids=reviewRecords().filter(r=>reviewPicked.has(r.id)&&reviewReady(r)).map(r=>r.id);
+ try{const updated=M.reviewMany(state,ids,state.operator);
+  if(!confirm("請確認您已逐筆閱讀並核對勾選的 "+ids.length+" 筆照護內容。確定批次覆核？個別核對項目不會被確認。"))return;
+  if(!persist(updated))return;ids.forEach(id=>reviewPicked.delete(id));render();toast("已批次覆核 "+ids.length+" 筆紀錄。");
+ }catch(e){toast(e.message,true);}
+}
 function batchData(){return batchSelection().map(r=>({residentId:r.id,values:{...batchRows[r.id].values},time:batchRows[r.id].time||"",note:batchRows[r.id].note||""}));}
 function previewBatch(){
  const rows=batchData(),common=batchBase();
@@ -223,7 +311,7 @@ function download(text,name,type="text/plain;charset=utf-8"){const url=URL.creat
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-action]");if(!b||b.disabled)return;
  const a=b.dataset.action,id=b.dataset.id,key=b.dataset.key,prefix=b.dataset.prefix;
- if(a==="mode"){if(b.dataset.mode===view)return;if(b.dataset.mode==="complete"&&!editId&&lastEntryMode!=="complete")fullNew=newCapture();go(b.dataset.mode);return;}
+ if(a==="mode"){if(b.dataset.mode===view)return;go(b.dataset.mode);return;}
  if(a==="person")return choosePerson(id);
  if(a==="category")return chooseCategory(key);
  if(a==="choice"||a==="number-preset"){
@@ -235,7 +323,17 @@ document.addEventListener("click",async e=>{
  if(a==="quickSave"||a==="quickNext")return saveCurrent(false,a==="quickNext");
  if(a==="fullSave"||a==="fullSend")return saveCurrent(a==="fullSend");
  if(a==="edit"||a==="toEdit")return editRecord(id);
- if(a==="newFull"){editId=null;fullNew=newCapture();render();return;}
+ if(a==="newFull"){if(!fullNewVisible){if(!Object.values(fullNew.values).some(M.known)&&!M.known(fullNew.note))fullNew=fullNewCapture();fullNewVisible=true;render();setTimeout(()=>$("#directFull")?.scrollIntoView({behavior:"smooth",block:"start"}),0);}return;}
+ if(a==="closeFullNew"){fullNewVisible=false;render();return;}
+ if(a==="toggleDraft")return toggleDraft(id);
+ if(a==="fullPickAll"||a==="fullPickGroup")return selectLedger("full",a==="fullPickGroup"?id:null);
+ if(a==="reviewPickAll"||a==="reviewPickGroup")return selectLedger("review",a==="reviewPickGroup"?id:null);
+ if(a==="fullClear"){fullPicked.clear();render();return;}
+ if(a==="reviewClear"){reviewPicked.clear();render();return;}
+ if(a==="saveFullChanges")return saveDraftChanges();
+ if(a==="sendFullPicked")return sendFullPicked();
+ if(a==="confirmReviewPicked")return confirmReviewPicked();
+ if(a==="fullOtherDate"&&M.validDate(id)){fullDate=id;fullResident="all";fullPicked.clear();render();return;}
  if(a==="batchcat"){if(key!==batchCategory){if((Object.values(batchCommon).some(M.known)||batchSelection().length)&&!confirm("切換批量類型會清除未保存內容，確定切換？"))return;batchCategory=key;batchCommon={};batchRows={};lastBatch=null;batchConfirmed=false;render();}return;}
  if(a==="batchAll"){if(!confirm("請確認已逐一觀察所有長者，才可全選。未完成者須取消勾選。"))return;state.residents.forEach(r=>batchRows[r.id]={...(batchRows[r.id]||{}),selected:true,values:batchRows[r.id]?.values||{}});lastBatch=null;batchConfirmed=false;render();return;}
  if(a==="batchClear"){batchRows={};lastBatch=null;batchConfirmed=false;render();return;}
@@ -257,13 +355,19 @@ app.addEventListener("change",e=>{
  if(el.dataset.batchPerson){const id=el.dataset.batchPerson;batchRows[id]={...(batchRows[id]||{}),selected:el.checked,values:batchRows[id]?.values||{}};lastBatch=null;batchConfirmed=false;render();}
  if(el.id==="batchConfirmed"){batchConfirmed=el.checked;document.querySelectorAll('[data-action="batchDraft"],[data-action="batchCommit"]').forEach(x=>x.disabled=!batchConfirmed);}
  if(el.id==="workDate"&&M.validDate(el.value)&&el.value<=today()){const unsaved=[capture,fullNew].some(f=>Object.values(f.values).some(M.known)||M.known(f.note))||Object.values(batchCommon).some(M.known)||batchSelection().length;if(unsaved&&!confirm("切換工作日期會清除未暫存的輸入，確定切換？")){el.value=workDate;return;}workDate=el.value;resetEntry();batchRows={};batchCommon={};batchDate=workDate;batchTime=workDate===today()?M.clock():"";lastBatch=null;batchConfirmed=false;render();}
- if(el.id==="reviewDate"&&M.validDate(el.value)){reviewDate=el.value;render();}
- if(el.id==="reviewFilter"){reviewFilter=el.value;render();}
+ if(el.dataset.fullPick){const r=state.records.find(x=>x.id===el.dataset.fullPick);if(r&&draftEligible(r)){if(el.checked)fullPicked.add(r.id);else fullPicked.delete(r.id);render();}return;}
+ if(el.dataset.reviewPick){const r=state.records.find(x=>x.id===el.dataset.reviewPick);if(r&&reviewReady(r)){if(el.checked)reviewPicked.add(r.id);else reviewPicked.delete(r.id);render();}return;}
+ if(el.id==="fullDate"&&M.validDate(el.value)&&el.value<=today()){fullDate=el.value;fullPicked.clear();render();}
+ if(el.id==="fullResident"){fullResident=el.value;fullPicked.clear();render();}
+ if(el.id==="reviewDate"&&M.validDate(el.value)){reviewDate=el.value;reviewPicked.clear();render();}
+ if(el.id==="reviewResident"){reviewResident=el.value;reviewPicked.clear();render();}
+ if(el.id==="reviewFilter"){reviewFilter=el.value;reviewPicked.clear();render();}
  if(el.id==="reportDate"&&M.validDate(el.value)){reportDate=el.value;render();}
  if(el.id==="reportResident"){reportResident=el.value;render();}
 });
-$("#operator").addEventListener("change",e=>{if(!M.role(e.target.value))return;if(e.target.value===state.operator)return;const unsaved=[capture,fullNew].some(f=>Object.values(f.values).some(M.known)||M.known(f.note))||Object.values(batchCommon).some(M.known)||batchSelection().length;if(unsaved&&!confirm("切換示範身分會清除尚未暫存的輸入，確定切換？")){e.target.value=state.operator;return;}if(persist({...state,operator:e.target.value})){resetEntry();batchRows={};batchCommon={};lastBatch=null;render();toast("已切換示範身分。");}});
+$("#operator").addEventListener("change",e=>{if(!M.role(e.target.value))return;if(e.target.value===state.operator)return;const unsaved=[capture,fullNew].some(f=>Object.values(f.values).some(M.known)||M.known(f.note))||draftChanges().length||Object.values(batchCommon).some(M.known)||batchSelection().length;if(unsaved&&!confirm("切換示範身分會清除尚未暫存的輸入，確定切換？")){e.target.value=state.operator;return;}if(persist({...state,operator:e.target.value})){resetEntry();batchRows={};batchCommon={};lastBatch=null;draftEdits.clear();draftOpen.clear();fullPicked.clear();reviewPicked.clear();fullNewVisible=false;render();toast("已切換示範身分。");}});
 $("#exportBackup").onclick=()=>download(JSON.stringify({exportedAt:new Date().toISOString(),data:state},null,2),"CARE-FLOW-3MODE-backup.json","application/json");
 window.addEventListener("hashchange",()=>{render();window.scrollTo({top:0,behavior:"instant"});});
 render();
 })();
+

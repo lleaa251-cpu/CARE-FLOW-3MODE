@@ -15,13 +15,13 @@
 <label>頁面 <select id="route"><option value="home">首頁</option><option value="quick">快速紀錄</option><option value="progress">今日進度</option><option value="complete">完整紀錄</option><option value="batch">批量紀錄</option><option value="residents">長者檔案</option><option value="review">紀錄與覆核</option><option value="reports">報告與交班</option></select></label>
 <p id="status" role="status">測試執行中…</p>
 <pre id="results" class="results">正在檢查各尺寸與頁面。</pre>
-<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261221-home3#home"></iframe></div>
+<div class="preview"><iframe id="preview" title="手機版預覽" src="../index.html?v=20261222-ledger4#home"></iframe></div>
 <iframe id="test" class="test-frame" title="自動化版面測試"></iframe>
 <script>
 const widths=[320,360,390,430,640,768,1024],routes=["home","quick","complete","batch","progress","residents","review","reports"];
 const preview=document.getElementById("preview"),test=document.getElementById("test"),width=document.getElementById("width"),route=document.getElementById("route"),status=document.getElementById("status"),results=document.getElementById("results");
 width.addEventListener("change",()=>{preview.style.width=width.value+"px";});
-route.addEventListener("change",()=>{preview.src="../index.html?v=20261221-home3#"+route.value;});
+route.addEventListener("change",()=>{preview.src="../index.html?v=20261222-ledger4#"+route.value;});
 const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 function loaded(frame,url){return new Promise(resolve=>{frame.addEventListener("load",resolve,{once:true});frame.src=url;});}
 async function navigate(id){
@@ -49,7 +49,7 @@ function inspect(w,id){
 (async()=>{
  const issues=[];let checked=0;
  try{
-  await loaded(test,"../index.html?v=20261221-home3#home");
+  await loaded(test,"../index.html?v=20261222-ledger4#home");
   for(const w of widths){
    test.style.width=w+"px";await paint();
    for(const id of routes){
@@ -65,3 +65,4 @@ function inspect(w,id){
 </script>
 </body>
 </html>
+

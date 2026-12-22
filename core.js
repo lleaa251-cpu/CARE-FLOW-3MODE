@@ -47,7 +47,14 @@ function seed(){
   r("R03","L02","10:15","activity",{activity:"手作",participation:"主動參與",emotion:"愉悅",duration:"20"}),
   r("R04","L03","11:45","meal",{meal:"午餐",intake:"1/2"},"draft"),
   r("R05","L02","10:30","water",{amount:"150"},"pending"),
-  r("R06","L01","10:40","toilet",{event:"排便正常"},"draft")
+  r("R06","L01","10:40","toilet",{event:"排便正常"},"draft"),
+  r("R07","L01","10:50","water",{amount:"200"},"draft"),
+  r("R08","L01","11:00","meal",{meal:"午餐"},"draft"),
+  r("R09","L02","09:50","meal",{meal:"早餐",intake:"全部"},"pending"),
+  r("R10","L01","10:05","activity",{activity:"健康操",participation:"引導下參與",duration:"15"},"pending"),
+  r("R11","L01","10:20","vital",{systolic:"126",diastolic:"75",pulse:"73",temperature:"36.4"},"pending"),
+  r("R12","L03","09:30","medication",{status:"已配合"},"pending"),
+  r("R13","L03","10:25","safety",{event:"情緒異常",action:"陪伴安撫並回報護理人員"},"pending","活動時出現焦躁，已陪伴並交接。")
  ],handoffs:[]};
 }
 function validateRecord(r,state,{complete=true}={}){
@@ -110,6 +117,43 @@ function review(state,id,operator,decision,note=""){
  const stamp=new Date().toISOString(),updated={...r,status:decision==="confirm"?"confirmed":"returned",reviewer:operator,reviewNote:String(note).trim().slice(0,500),updatedAt:stamp,history:[...(r.history||[]),{at:stamp,by:operator,action:decision==="confirm"?"覆核確認":"退回補正",note:String(note).trim().slice(0,500)}]};
  return {...state,records:state.records.map(x=>x.id===id?updated:x)};
 }
+/* Selective, atomic transactions on existing independent records. No input is inferred. */
+function saveDrafts(state,inputs,operator,{send=false}={}){
+ if(!Array.isArray(inputs)||!inputs.length)throw Error("請先選擇紀錄");
+ const seen=new Set();let next=state;
+ for(const input of inputs){
+  if(!input?.id||seen.has(input.id))throw Error("草稿識別碼無效或重複");
+  seen.add(input.id);
+  try{next=saveRecord(next,input,operator,{send});}
+  catch(e){const r=state.records.find(x=>x.id===input.id);throw Error((r?resident(state,r.residentId)?.name+" "+r.time+" "+categories[r.category].label+"：":"")+e.message);}
+ }
+ return next;
+}
+function requiresIndividualReview(r){
+ const v=r.values||{};
+ return r.category==="safety"||
+ (r.category==="toilet"&&["排便異常"].includes(v.event))||
+ (r.category==="meal"&&(v.swallow==="有嗆咳"||v.intake==="未進食"))||
+ (r.category==="activity"&&["低落","焦躁"].includes(v.emotion))||
+ (r.category==="medication"&&(["拒服","漏服","待護理確認"].includes(v.status)||known(v.reaction)))||
+ (r.category==="sleep"&&v.quality==="不安");
+}
+function canBatchReview(state,r,operator){
+ return r.status==="pending"&&canReview(operator,r.category)&&!requiresIndividualReview(r)&&validateRecord(r,state).length===0;
+}
+function reviewMany(state,ids,operator){
+ if(!Array.isArray(ids)||!ids.length)throw Error("請先勾選已核對紀錄");
+ if(new Set(ids).size!==ids.length)throw Error("覆核紀錄重複");
+ let next=state;
+ for(const id of ids){
+  const r=next.records.find(x=>x.id===id);
+  if(!r||!canReview(operator,r.category)||r.status!=="pending")throw Error("含有目前身分無法覆核的紀錄，未變更任何資料");
+  if(requiresIndividualReview(r))throw Error("含有須個別核對項目，請另行處理");
+  if(!canBatchReview(next,r,operator))throw Error("含有缺漏紀錄，請個別退回補正");
+  next=review(next,id,operator,"confirm");
+ }
+ return next;
+}
 function planStatus(state,id,date){
  const r=resident(state,id);if(!r)return [];
  return r.plan.map(category=>{
@@ -141,5 +185,6 @@ function validateState(s){
  if(ids.size!==s.residents.length||s.residents.some(r=>!Array.isArray(r.plan)||r.plan.some(k=>!categories[k]))||s.records.some(r=>!ids.has(r.residentId)||!categories[r.category]||!statusLabel[r.status]||!role(r.staffId)||!r.values))throw Error("本機資料內容不相容");
  return s;
 }
-return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,canReview,statusLabel,seed,clone,uid,known,validateRecord,saveRecord,batchSave,review,planStatus,describe,familySummary,validateState};
+return {TZ,VERSION,KEY,staff,categories,defaultPlans,today,clock,validDate,validTime,role,resident,canReview,statusLabel,seed,clone,uid,known,validateRecord,saveRecord,batchSave,saveDrafts,review,requiresIndividualReview,canBatchReview,reviewMany,planStatus,describe,familySummary,validateState};
 });
+
