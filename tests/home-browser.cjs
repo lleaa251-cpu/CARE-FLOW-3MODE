@@ -2,7 +2,7 @@ const {chromium,devices}=require('playwright-core');
 const assert=require('node:assert/strict');
 const M=require(process.cwd()+'/core.js');
 (async()=>{
-const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'}),headless:true,args:['--no-sandbox']});
 const url='http://127.0.0.1:8812/index.html';
 const errors=[];
 for(const width of [320,360,390,430,768,1280]){
@@ -12,10 +12,20 @@ for(const width of [320,360,390,430,768,1280]){
  const geo=await page.evaluate(()=>{const rect=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,b:r.bottom,right:r.right}};return {scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth,summary:[...document.querySelectorAll('.home-summary-card')].map(rect),mode:[...document.querySelectorAll('.mode-card')].map(e=>({...rect(e),border:getComputedStyle(e).border,background:getComputedStyle(e).backgroundColor})),bottom:rect(document.querySelector('.home-bottom'))}});
  assert.equal(geo.scroll,geo.client,'horizontal overflow at '+width);
  assert.equal(geo.summary[0].y,geo.summary[1].y);assert.ok(Math.abs(geo.summary[0].w-geo.summary[1].w)<1);
- assert.ok(geo.mode.every(r=>Math.abs(r.h-geo.mode[0].h)<1&&Math.abs(r.w-geo.mode[0].w)<1&&r.border===geo.mode[0].border&&r.background===geo.mode[0].background),JSON.stringify(geo.mode));
+ assert.ok(geo.mode.every(r=>Math.abs(r.h-geo.mode[0].h)<=1&&Math.abs(r.w-geo.mode[0].w)<1&&r.background===geo.mode[0].background),JSON.stringify(geo.mode));
  assert.ok(geo.mode.every(r=>r.right<=width&&r.b<=geo.bottom.y));assert.ok(geo.summary[0].b<=geo.mode[0].y);
  if(width<=430)assert.ok(geo.mode.every(r=>r.h<=84&&r.h>=44));
  if(width===390||width===1280)await page.screenshot({path:'/tmp/care-home-'+width+'.png',fullPage:true});
+ const navigation=await page.locator('.main-nav').boundingBox();
+ assert.ok(await page.locator('.main-nav [data-nav="home"]').isVisible());
+ if(width<=760){assert.ok(navigation.y>=760);assert.equal(await page.locator('.main-nav .mobile-nav:visible').count(),5);}
+ else{assert.ok(navigation.x===0&&navigation.width>=170);assert.equal(await page.locator('.main-nav [data-nav]:visible').count(),9);}
+ for(const route of ['quick','residents','review','reports']){
+  await page.locator('.main-nav [data-nav="'+route+'"]').click();await page.waitForURL('**#'+route);await page.locator('.page-heading').waitFor();
+  assert.equal(await page.locator('.main-nav [data-nav="'+route+'"]').getAttribute('aria-current'),'page');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth),0,'overflow '+route+' at '+width);
+  await page.locator('.main-nav [data-nav="home"]').click();await page.locator('#home-work-heading').waitFor();
+ }
  const shortcuts=page.locator('.home-bottom .home-shortcut');assert.equal(await shortcuts.count(),3);
  const shortcutRects=await shortcuts.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {w:r.width,h:r.height,top:r.top,left:r.left,right:r.right}}));
  assert.ok(shortcutRects.every(r=>r.h>=44&&Math.abs(r.top-shortcutRects[0].top)<1&&Math.abs(r.w-shortcutRects[0].w)<1&&r.right<=width+1&&r.left>=0));
@@ -30,13 +40,13 @@ for(const width of [320,360,390,430,768,1280]){
   await verify();
   for(const id of ['A01','N01','S01','S02']){await page.locator('#operator').selectOption(id);await verify();}
   await page.locator('#operator').selectOption('S01');
-  await page.locator('[href="#todos"]').first().click();await page.locator('#handoffTo').selectOption('S02');await page.locator('#handoffText').fill('測試交班');await page.locator('[data-action="sendHandoff"]').click();
+  await page.locator('#app [href="#todos"]').first().click();await page.locator('#handoffTo').selectOption('S02');await page.locator('#handoffText').fill('測試交班');await page.locator('[data-action="sendHandoff"]').click();
   await page.locator('#operator').selectOption('S02');await page.locator('.back-home').click();await verify();
   assert.equal(await page.locator('#home-todo-count').innerText(),'1 項');
-  await page.locator('[href="#todos"]').first().click();page.once('dialog',d=>d.accept());await page.locator('[data-action="finishHandoff"]').click();await page.locator('.back-home').click();await verify();
+  await page.locator('#app [href="#todos"]').first().click();page.once('dialog',d=>d.accept());await page.locator('[data-action="finishHandoff"]').click();await page.locator('.back-home').click();await verify();
   assert.equal(await page.locator('#home-todo-count').innerText(),'0 項');
-  await page.locator('[href="#progress"]').click();await page.locator('#progressDate').fill('2026-01-01');assert.ok(await page.getByRole('heading',{name:'歷史進度',exact:true}).isVisible());await page.locator('.back-home').click();await verify();
-  await page.locator('[href="#progress"]').click();assert.equal(await page.locator('#progressDate').inputValue(),M.today());await page.locator('.back-home').click();
+  await page.locator('#app [href="#progress"]').click();await page.locator('#progressDate').fill('2026-01-01');assert.ok(await page.getByRole('heading',{name:'歷史進度',exact:true}).isVisible());await page.locator('.back-home').click();await verify();
+  await page.locator('#app [href="#progress"]').click();assert.equal(await page.locator('#progressDate').inputValue(),M.today());await page.locator('.back-home').click();
   for(const mode of ['quick','complete','batch']){await page.locator('[data-mode="'+mode+'"]').click();await page.waitForURL('**#'+mode);
    if(mode==="quick"){
     const portraits=page.locator(".roster-list .roster-person img");
@@ -95,7 +105,7 @@ assert.equal(await p.locator('.ledger-group').count(),30);
 await p.locator('[data-action="toggleLedger"]').first().click();
 assert.ok(await p.locator('.ledger-group').first().locator('.ledger-row').first().isVisible());
 await p.locator('.back-home').click();await p.locator('#operator').selectOption('A01');
-await p.locator('[href="#todos"]').click();
+await p.locator('#app [href="#todos"]').click();
 await p.locator('.todo-group').first().waitFor();
 assert.equal(await p.locator('.todo-group').count(),30);
 await p.locator('.todo-group summary').first().click();

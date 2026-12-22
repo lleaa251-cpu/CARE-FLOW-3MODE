@@ -85,7 +85,7 @@ function planProgress(date){
 function incomingHandoffs(){return state.handoffs.filter(h=>h.to===state.operator&&!h.done);}
 function homeView(){
  const count=todoItems().length+incomingHandoffs().length,{checked,recorded,total,percent,recordPercent}=planProgress(today());
- return '<section class="home-portal"><section class="home-section" aria-labelledby="home-work-heading"><h1 id="home-work-heading">今日工作</h1><div class="home-summary-grid">'+
+ return '<section class="home-portal"><section class="home-section" aria-labelledby="home-work-heading"><div class="work-date-heading"><h1 id="home-work-heading">今日工作</h1><time datetime="'+today()+'">'+E(dateText(today()))+'</time></div><div class="home-summary-grid">'+
  '<a class="home-summary-card" href="#todos"><span class="home-summary-label">我的待辦 <span aria-hidden="true">›</span></span><strong id="home-todo-count">'+count+'<small> 項</small></strong><span class="home-summary-caption">待處理紀錄與交班</span></a>'+
  '<a class="home-summary-card" href="#progress"><span class="home-summary-label">今日進度 <span aria-hidden="true">›</span></span><div class="home-rate"><span>已登錄 <small>含草稿</small></span><strong id="home-record-rate">'+(recordPercent===null?"—":recordPercent+'<small>%</small>')+'</strong></div><div class="home-rate"><span>已覆核</span><strong id="home-progress-rate">'+(percent===null?"—":percent+'<small>%</small>')+'</strong></div><span class="home-summary-caption">'+(total?recorded+'/'+total+' 登錄 · '+checked+'/'+total+' 覆核':"今日無照護計畫")+'</span></a></div></section>'+
  '<section class="home-section" aria-labelledby="home-record-heading"><h2 id="home-record-heading">照護紀錄</h2>'+modes()+'</section>'+
@@ -323,7 +323,7 @@ function render(){
  app.classList.toggle("ledger-selected",active==="complete"&&fullRecords().some(r=>fullPicked.has(r.id)&&draftEligible(r))||active==="review"&&reviewRecords().some(r=>reviewPicked.has(r.id)&&reviewReady(r)));
  $(".topbar").classList.toggle("focused-header",focused);
  app.innerHTML=(stressDemo?'<div class="notice demo-banner">30 位虛構長者測試 · 此頁資料不會寫入原測試資料，重新整理即重置。 <a href="index.html#home">返回一般測試</a></div>':"")+(warning?'<p class="notice warning">'+E(warning)+'</p>':"")+page;
- document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===(focused?"home":active);a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+ document.querySelectorAll("[data-nav]").forEach(a=>{const on=a.dataset.nav===active;a.classList.toggle("active",on);if(on)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
  $("#operator").innerHTML=M.staff.map(s=>'<option value="'+E(s.id)+'" '+(s.id===state.operator?"selected":"")+'>'+E(s.name+"｜"+s.role)+'</option>').join("");
  $("#operatorAvatar").textContent=operator().name[0];
 }
